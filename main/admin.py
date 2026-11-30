@@ -5,11 +5,11 @@ from collections.abc import Sequence
 from typing import Any, TypeVar
 
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Model, QuerySet
+from django.db.models import Model, Q, QuerySet
 from django.forms import ModelForm
 from django.forms.models import BaseInlineFormSet
 from django.http import HttpRequest
@@ -26,6 +26,7 @@ from .io_resources import (
     EventResource,
     LearningResourceResource,
     ProviderResource,
+    RoleResource,
     SkillLevelResource,
     SkillResource,
     ToolLanguageMethodologyResource,
@@ -37,6 +38,7 @@ from .models import (
     LearningResource,
     Profile,
     Provider,
+    Role,
     Skill,
     SkillLevel,
     SkillProfile,
@@ -57,6 +59,34 @@ class IndentedJSON(base_formats.JSON):
 
 
 _ModelT = TypeVar("_ModelT", bound=Model)
+
+
+class RoleForm(forms.ModelForm[Role]):
+    """Validate independent Role domain mappings."""
+
+    class Meta:
+        """Configure the Role admin form fields."""
+
+        model = Role
+        fields = "__all__"
+
+    def clean(self) -> dict[str, Any]:
+        """Reject a secondary domain identical to the primary domain."""
+        cleaned_data = super().clean()
+        if cleaned_data is None:
+            return {}
+        primary = cleaned_data.get("primary_competency_domain")
+        secondary = cleaned_data.get("secondary_competency_domains")
+        if primary is not None and secondary is not None and primary in secondary:
+            raise ValidationError(
+                {
+                    "secondary_competency_domains": (
+                        "A secondary competency domain must be distinct "
+                        "from the primary competency domain."
+                    )
+                }
+            )
+        return cleaned_data
 
 
 class IndentedJSONImportExportModelAdmin(ImportExportModelAdmin[_ModelT]):
@@ -135,6 +165,32 @@ class CompetencyAdmin(IndentedJSONImportExportModelAdmin[Competency]):
     inlines = (SkillInline,)
     resource_classes = (CompetencyResource,)
 
+    def get_deleted_objects(
+        self, objs: Sequence[Competency] | QuerySet[Competency], request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        """Supplement Django's cascade preview with affected Roles."""
+        deleted_objects, model_count, perms_needed, protected = (
+            super().get_deleted_objects(objs, request)
+        )
+        competency_ids = [obj.pk for obj in objs]
+        role_names = (
+            Role.objects.filter(competencies__pk__in=competency_ids)
+            .distinct()
+            .values_list("name", flat=True)
+        )
+        for role_name in role_names:
+            deleted_objects.append(f"Role mapping affected: {role_name}")
+        skill_ids = Skill.objects.filter(competency_id__in=competency_ids).values_list(
+            "pk", flat=True
+        )
+        assessment_count = SkillProfile.objects.filter(skill_id__in=skill_ids).count()
+        if assessment_count:
+            deleted_objects.append(
+                f"{assessment_count} personal/example SkillProfile entries "
+                "will be deleted."
+            )
+        return deleted_objects, model_count, perms_needed, protected
+
 
 @admin.register(CompetencyDomain)
 class CompetencyDomainAdmin(IndentedJSONImportExportModelAdmin[CompetencyDomain]):
@@ -144,6 +200,69 @@ class CompetencyDomainAdmin(IndentedJSONImportExportModelAdmin[CompetencyDomain]
     search_fields = ("name", "description")
     inlines = (CompetencyInline,)
     resource_classes = (CompetencyDomainResource,)
+
+    def get_deleted_objects(
+        self,
+        objs: Sequence[CompetencyDomain] | QuerySet[CompetencyDomain],
+        request: HttpRequest,
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        """Supplement Django's cascade preview with affected Roles."""
+        deleted_objects, model_count, perms_needed, protected = (
+            super().get_deleted_objects(objs, request)
+        )
+        domain_ids = [obj.pk for obj in objs]
+        role_names = (
+            Role.objects.filter(
+                Q(primary_competency_domain_id__in=domain_ids)
+                | Q(secondary_competency_domains__pk__in=domain_ids)
+                | Q(competencies__competency_domain_id__in=domain_ids)
+            )
+            .distinct()
+            .values_list("name", flat=True)
+        )
+        for role_name in role_names:
+            deleted_objects.append(f"Role domain mapping affected: {role_name}")
+        competency_ids = Competency.objects.filter(
+            competency_domain_id__in=domain_ids
+        ).values_list("pk", flat=True)
+        skill_ids = Skill.objects.filter(competency_id__in=competency_ids).values_list(
+            "pk", flat=True
+        )
+        assessment_count = SkillProfile.objects.filter(skill_id__in=skill_ids).count()
+        if assessment_count:
+            deleted_objects.append(
+                f"{assessment_count} personal/example SkillProfile entries "
+                "will be deleted."
+            )
+        return deleted_objects, model_count, perms_needed, protected
+
+
+@admin.register(Role)
+class RoleAdmin(IndentedJSONImportExportModelAdmin[Role]):
+    """Admin class for Role catalogue entries."""
+
+    list_display = ("name", "primary_competency_domain")
+    search_fields = ("name", "alternative_names", "description")
+    list_filter = ("primary_competency_domain", "secondary_competency_domains")
+    filter_horizontal = ("secondary_competency_domains", "competencies")
+    resource_classes = (RoleResource,)
+    form = RoleForm
+
+    def save_related(
+        self,
+        request: HttpRequest,
+        form: ModelForm[Role],
+        formsets: Sequence[Any],
+        change: bool,
+    ) -> None:
+        """Save mappings and warn when the curated set is empty."""
+        super().save_related(request, form, formsets, change)
+        if not form.instance.competencies.exists():
+            self.message_user(
+                request,
+                "This Role has no curated Competencies.",
+                level=messages.WARNING,
+            )
 
 
 class LearningResourceInline(admin.TabularInline[LearningResource, Provider]):
@@ -210,6 +329,29 @@ class SkillAdmin(IndentedJSONImportExportModelAdmin[Skill]):
     list_filter = ("competency__competency_domain", "competency")
     ordering = ("competency__competency_domain", "competency", "name")
     resource_classes = (SkillResource,)
+
+    def get_deleted_objects(
+        self, objs: Sequence[Skill] | QuerySet[Skill], request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        """Supplement Django's cascade preview with Role relevance."""
+        deleted_objects, model_count, perms_needed, protected = (
+            super().get_deleted_objects(objs, request)
+        )
+        skill_ids = [obj.pk for obj in objs]
+        role_names = (
+            Role.objects.filter(competencies__skill__pk__in=skill_ids)
+            .distinct()
+            .values_list("name", flat=True)
+        )
+        for role_name in role_names:
+            deleted_objects.append(f"Role competency relevance affected: {role_name}")
+        assessment_count = SkillProfile.objects.filter(skill_id__in=skill_ids).count()
+        if assessment_count:
+            deleted_objects.append(
+                f"{assessment_count} personal/example SkillProfile entries "
+                "will be deleted."
+            )
+        return deleted_objects, model_count, perms_needed, protected
 
 
 @admin.register(SkillLevel)

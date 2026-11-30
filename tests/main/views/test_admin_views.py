@@ -19,6 +19,7 @@ from main.models import (
     LearningResource,
     Profile,
     Provider,
+    Role,
     Skill,
     SkillLevel,
     Team,
@@ -99,6 +100,24 @@ class TestCompetencyAdmin(AdminMixin):
         )
         return Competency.objects.create(
             competency_domain=competency_domain, **self._data
+        )
+
+
+class TestRoleAdmin(AdminMixin):
+    """Test suite for the Role admin views."""
+
+    _model = Role
+    _data: ClassVar[dict[str, Any]] = {
+        "name": "Test Role",
+        "description": "Test role description",
+    }
+
+    def _create_object(self):
+        competency_domain = CompetencyDomain.objects.create(
+            **TestCompetencyDomainAdmin._data
+        )
+        return Role.objects.create(
+            primary_competency_domain=competency_domain, **self._data
         )
 
 

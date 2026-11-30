@@ -18,6 +18,7 @@ from .models import (
     Event,
     LearningResource,
     Provider,
+    Role,
     Skill,
     SkillLevel,
     SluggedModel,
@@ -134,6 +135,51 @@ class CompetencyResource(resources.ModelResource):
         skip_unchanged = True
         import_id_fields = ("slug",)
         exclude = ("id",)
+
+
+class RoleResource(resources.ModelResource):
+    """Import and export Roles using slug-keyed relationships."""
+
+    primary_competency_domain = fields.Field(
+        "primary_competency_domain",
+        widget=SluggedFKWidget(CompetencyDomain, "primary_competency_domain"),
+    )
+    secondary_competency_domains = fields.Field(
+        "secondary_competency_domains",
+        widget=SluggedM2MWidget(CompetencyDomain, "secondary_competency_domains"),
+    )
+    competencies = fields.Field(
+        "competencies",
+        widget=SluggedM2MWidget(Competency, "competencies"),
+    )
+
+    class Meta:
+        """Meta options for RoleResource."""
+
+        model = Role
+        skip_unchanged = True
+        import_id_fields = ("slug",)
+        exclude = ("id",)
+        clean_model_instances = True
+
+    def before_save_instance(
+        self,
+        instance: Role,
+        row: Mapping[str, Any],
+        **kwargs: Any,
+    ) -> None:
+        """Reject secondary domains identical to the primary before import."""
+        primary_slug = str(row.get("primary_competency_domain", ""))
+        secondary_slugs = str(row.get("secondary_competency_domains", "")).split("|")
+        if primary_slug and primary_slug in secondary_slugs:
+            raise ValidationError(
+                {
+                    "secondary_competency_domains": (
+                        "A secondary competency domain must be distinct "
+                        "from the primary competency domain."
+                    )
+                }
+            )
 
 
 class ProviderResource(resources.ModelResource):
