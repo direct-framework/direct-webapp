@@ -18,7 +18,7 @@ repos:
         args: [--autofix, --indent, '2', --offset, '2']
         exclude: manage.py|^main/static/assets/
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.39.0
+    rev: 0.40.0
     hooks:
       - id: check-github-workflows
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -59,7 +59,7 @@ repos:
         args: [-I, .codespell_ignore.txt]
         exclude: ^main/static/assets/|^node/package-lock.json$|^direct_webapp/fixtures/framework-2-0.json$
   - repo: https://github.com/djlint/djLint
-    rev: v1.54.0
+    rev: v1.54.2
     hooks:
       - id: djlint-django
       - id: djlint-reformat-django
