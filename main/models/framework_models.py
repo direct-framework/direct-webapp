@@ -167,6 +167,8 @@ class Skill(SluggedModel):
 class Role(SluggedModel):
     """Professional function with curated competency relevance."""
 
+    _pending_secondary_domain_ids: set[int] | None = None
+
     alternative_names = models.JSONField(default=list, blank=True)
     description = models.TextField(blank=True)
     primary_competency_domain = models.ForeignKey(
@@ -188,12 +190,18 @@ class Role(SluggedModel):
     def clean(self) -> None:
         """Require a primary domain and keep it distinct from secondary domains."""
         super().clean()
-        if (
-            self.pk
-            and self.secondary_competency_domains.filter(
-                pk=self.primary_competency_domain_id
-            ).exists()
-        ):
+        if self._pending_secondary_domain_ids is not None:
+            has_primary_as_secondary = (
+                self.primary_competency_domain_id in self._pending_secondary_domain_ids
+            )
+        else:
+            has_primary_as_secondary = bool(
+                self.pk
+                and self.secondary_competency_domains.filter(
+                    pk=self.primary_competency_domain_id
+                ).exists()
+            )
+        if has_primary_as_secondary:
             raise ValidationError(
                 {
                     "secondary_competency_domains": (

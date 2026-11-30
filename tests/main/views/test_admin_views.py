@@ -120,6 +120,61 @@ class TestRoleAdmin(AdminMixin):
             primary_competency_domain=competency_domain, **self._data
         )
 
+    def test_swap_primary_and_secondary_domains(self, admin_client):
+        """A valid edit can promote a secondary domain and demote the primary."""
+        primary = CompetencyDomain.objects.create(
+            name="Primary domain", description="Primary"
+        )
+        secondary = CompetencyDomain.objects.create(
+            name="Secondary domain", description="Secondary"
+        )
+        role = Role.objects.create(name="Researcher", primary_competency_domain=primary)
+        role.secondary_competency_domains.add(secondary)
+
+        response = admin_client.post(
+            reverse("admin:main_role_change", args=[role.pk]),
+            {
+                "name": role.name,
+                "slug": role.slug,
+                "primary_competency_domain": secondary.pk,
+                "secondary_competency_domains": [primary.pk],
+                "_save": "Save",
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        role.refresh_from_db()
+        assert role.primary_competency_domain == secondary
+        assert list(role.secondary_competency_domains.all()) == [primary]
+
+    def test_reject_primary_domain_as_secondary(self, admin_client):
+        """Invalid domain mappings are rejected without changing the Role."""
+        primary = CompetencyDomain.objects.create(
+            name="Primary domain", description="Primary"
+        )
+        secondary = CompetencyDomain.objects.create(
+            name="Secondary domain", description="Secondary"
+        )
+        role = Role.objects.create(name="Researcher", primary_competency_domain=primary)
+        role.secondary_competency_domains.add(secondary)
+
+        response = admin_client.post(
+            reverse("admin:main_role_change", args=[role.pk]),
+            {
+                "name": role.name,
+                "slug": role.slug,
+                "primary_competency_domain": secondary.pk,
+                "secondary_competency_domains": [secondary.pk],
+                "_save": "Save",
+            },
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert b"must be distinct" in response.content
+        role.refresh_from_db()
+        assert role.primary_competency_domain == primary
+        assert list(role.secondary_competency_domains.all()) == [secondary]
+
 
 class TestProviderAdmin(AdminMixin):
     """Test suite for the Provider admin views."""

@@ -108,6 +108,27 @@ def test_role_validation_and_rename_keep_slug(
 
 
 @pytest.mark.django_db
+def test_role_rejects_primary_domain_already_assigned_as_secondary(
+    competency_domain: CompetencyDomain,
+) -> None:
+    """Direct Role saves cannot make a secondary domain primary."""
+    secondary = CompetencyDomain.objects.create(
+        name="Secondary domain", description="Another domain"
+    )
+    role = Role.objects.create(
+        name="Researcher", primary_competency_domain=competency_domain
+    )
+    role.secondary_competency_domains.add(secondary)
+    role.primary_competency_domain = secondary
+
+    with pytest.raises(ValidationError, match="secondary"):
+        role.save()
+
+    role.refresh_from_db()
+    assert role.primary_competency_domain == competency_domain
+
+
+@pytest.mark.django_db
 def test_skill_model(
     skill: Skill,
     competency: Competency,
