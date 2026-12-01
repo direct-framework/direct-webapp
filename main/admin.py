@@ -258,7 +258,13 @@ class RoleAdmin(IndentedJSONImportExportModelAdmin[Role]):
         if not form.instance.competencies.exists():
             self.message_user(
                 request,
-                "This Role has no curated Competencies.",
+                "This Role has no Competencies.",
+                level=messages.WARNING,
+            )
+        if not form.instance.secondary_competency_domains.exists():
+            self.message_user(
+                request,
+                "This Role has no Secondary Competency Domains.",
                 level=messages.WARNING,
             )
 
