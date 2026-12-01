@@ -5,6 +5,7 @@ from http import HTTPStatus
 from urllib import parse as parseUrl
 
 import pytest
+from bs4 import BeautifulSoup
 from django.urls import reverse
 
 from main.models import SkillProfile, TeamMembership, User
@@ -16,6 +17,57 @@ from .view_utils import (
     TemplateOkMixin,
     tag_with_text_filter,
 )
+
+
+@pytest.mark.django_db
+class TestTeamCreateView(LoginRequiredMixin, TemplateOkMixin):
+    """Test team creation through the account form."""
+
+    _template_name = "main/team-create-form.html"
+
+    def _get_url(self, **kwargs) -> str:
+        return reverse("team-create")
+
+    def test_user_creates_team_as_its_only_manager(self, client, user) -> None:
+        """A user with no teams or assessments can create a team and see its roster."""
+        client.force_login(user)
+
+        response = client.post(
+            self._get_url(),
+            {"name": "Research team", "description": "A team for planning research."},
+            follow=True,
+        )
+
+        assert response.redirect_chain == [
+            (reverse("team-detail", kwargs={"slug": "research-team"}), HTTPStatus.FOUND)
+        ]
+        assert response.status_code == HTTPStatus.OK
+        soup = BeautifulSoup(response.content, "html.parser")
+        heading = soup.find("h1")
+        assert heading is not None
+        assert heading.get_text(strip=True) == "Research team"
+        assert "A team for planning research." in soup.get_text()
+        assert [
+            [cell.get_text(" ", strip=True) for cell in row.select("td")]
+            for row in soup.select("table tbody tr")
+        ] == [["test user", "Manager"]]
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    def test_user_must_accept_terms_before_creating_a_team(
+        self, client, user, method
+    ) -> None:
+        """Users who have not accepted the terms cannot open or submit the form."""
+        user.agreed_to_tos = False
+        user.save(update_fields=["agreed_to_tos"])
+        client.force_login(user)
+
+        response = getattr(client, method)(
+            self._get_url(),
+            {"name": "Research team", "description": "A team for planning research."},
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("terms_acceptance")
 
 
 @pytest.mark.django_db

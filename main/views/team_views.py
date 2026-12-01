@@ -1,4 +1,4 @@
-"""Views for team membership actions."""
+"""Views for teams and team membership."""
 
 from http import HTTPStatus
 from json import dumps
@@ -6,16 +6,18 @@ from typing import TYPE_CHECKING, Any, cast
 
 from django.core.exceptions import ValidationError
 from django.http import Http404, HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.generic import DetailView, TemplateView
+from django.views.generic import DetailView, FormView, TemplateView
 from guardian.mixins import PermissionRequiredMixin
 
+from ..forms import TeamCreateForm
 from ..models import SkillLevel, Team, TeamMembership
 from ..tables import TeamMembershipTable
 from ..team_services import (
     accept_invitation,
     aggregate_team_skill_profile,
+    create_team,
     generate_invitation_token,
     resolve_invitation_token,
 )
@@ -23,6 +25,23 @@ from .account_views import AuthenticatedHttpRequest, TermsAcceptedMixin
 
 if TYPE_CHECKING:
     from ..models import User as UserType
+
+
+class TeamCreateView(TermsAcceptedMixin, FormView[TeamCreateForm]):
+    """Let a signed-in user create a team and become its first manager."""
+
+    request: AuthenticatedHttpRequest
+    form_class = TeamCreateForm
+    template_name = "main/team-create-form.html"
+
+    def form_valid(self, form: TeamCreateForm) -> HttpResponse:
+        """Create the team and take its manager to the team page."""
+        team = create_team(
+            user=self.request.user,
+            name=form.cleaned_data["name"],
+            description=form.cleaned_data["description"],
+        )
+        return redirect("team-detail", slug=team.slug)
 
 
 class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Team]):

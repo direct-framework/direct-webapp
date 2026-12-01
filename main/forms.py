@@ -15,7 +15,7 @@ from django_registration.forms import (
     RegistrationFormUniqueEmail,
 )
 
-from .models import Profile, Skill, SkillLevel, SkillProfile
+from .models import Profile, Skill, SkillLevel, SkillProfile, Team
 
 
 def _build_tos_form_label() -> str:
@@ -67,6 +67,16 @@ class TermsAcceptanceForm(forms.Form):
         """Include links to terms and privacy pages in the checkbox label."""
         super().__init__(*args, **kwargs)
         self.fields["tos"].label = _(_build_tos_form_label())
+
+
+class TeamCreateForm(forms.ModelForm[Team]):
+    """Collect the details a user can set when creating a team."""
+
+    class Meta:
+        """Use the team model's name and description fields."""
+
+        model = Team
+        fields = ("name", "description")
 
 
 class SkillProfileForm(forms.Form):
