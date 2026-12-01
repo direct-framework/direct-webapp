@@ -4,7 +4,6 @@ import json
 from http import HTTPStatus
 
 import pytest
-from bs4 import BeautifulSoup
 from django.urls import reverse
 
 from main.models import Skill, SkillLevel, SkillProfile, TeamMembership
@@ -358,21 +357,11 @@ class TestMyTeamsPageView(LoginRequiredMixin, BS4Mixin):
         assert "Astronomy team" not in page_text
 
     @pytest.mark.django_db
-    def test_user_without_teams_can_open_and_cancel_team_creation(
-        self, client, auth_soup
-    ) -> None:
+    def test_user_without_teams_can_open_team_creation(self, auth_soup) -> None:
         """My Teams links to team creation even before the user has a team."""
         create_link = auth_soup.find(tag_with_text_filter("a", "Create team"))
         assert create_link is not None
         assert create_link["href"] == reverse("team-create")
-
-        response = client.get(create_link["href"])
-
-        assert response.status_code == HTTPStatus.OK
-        form_page = BeautifulSoup(response.content, "html.parser")
-        cancel_link = form_page.find(tag_with_text_filter("a", "Cancel"))
-        assert cancel_link is not None
-        assert cancel_link["href"] == self._get_url()
 
     @pytest.mark.parametrize("is_manager", [False, True], ids=["member", "manager"])
     @pytest.mark.django_db

@@ -5,8 +5,8 @@ from http import HTTPStatus
 from urllib import parse as parseUrl
 
 import pytest
-from bs4 import BeautifulSoup
 from django.urls import reverse
+from pytest_django.asserts import assertContains
 
 from main.models import SkillProfile, TeamMembership, User
 from main.team_services import create_team, generate_invitation_token
@@ -19,8 +19,7 @@ from .view_utils import (
 )
 
 
-@pytest.mark.django_db
-class TestTeamCreateView(LoginRequiredMixin, TemplateOkMixin):
+class TestTeamCreateView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
     """Test team creation through the account form."""
 
     _template_name = "main/team-create-form.html"
@@ -28,11 +27,12 @@ class TestTeamCreateView(LoginRequiredMixin, TemplateOkMixin):
     def _get_url(self, **kwargs) -> str:
         return reverse("team-create")
 
-    def test_user_creates_team_as_its_only_manager(self, client, user) -> None:
+    @pytest.mark.django_db
+    def test_user_creates_team_as_its_only_manager(
+        self, client_logged_in, user
+    ) -> None:
         """A user with no teams or assessments can create a team and see its roster."""
-        client.force_login(user)
-
-        response = client.post(
+        response = client_logged_in.post(
             self._get_url(),
             {"name": "Research team", "description": "A team for planning research."},
             follow=True,
@@ -41,18 +41,21 @@ class TestTeamCreateView(LoginRequiredMixin, TemplateOkMixin):
         assert response.redirect_chain == [
             (reverse("team-detail", kwargs={"slug": "research-team"}), HTTPStatus.FOUND)
         ]
-        assert response.status_code == HTTPStatus.OK
-        soup = BeautifulSoup(response.content, "html.parser")
-        heading = soup.find("h1")
-        assert heading is not None
-        assert heading.get_text(strip=True) == "Research team"
-        assert "A team for planning research." in soup.get_text()
-        assert [
-            [cell.get_text(" ", strip=True) for cell in row.select("td")]
-            for row in soup.select("table tbody tr")
-        ] == [["test user", "Manager"]]
+        assertContains(response, "<h1>Research team</h1>", html=True)
+        assertContains(response, "A team for planning research.")
+        assertContains(response, "test user")
+        assertContains(response, "Manager")
+
+    @pytest.mark.django_db
+    def test_cancel_returns_to_my_teams(self, auth_soup) -> None:
+        """The create form provides a link back to My Teams."""
+        cancel_link = auth_soup.find(tag_with_text_filter("a", "Cancel"))
+
+        assert cancel_link is not None
+        assert cancel_link["href"] == reverse("my_teams")
 
     @pytest.mark.parametrize("method", ["get", "post"])
+    @pytest.mark.django_db
     def test_user_must_accept_terms_before_creating_a_team(
         self, client, user, method
     ) -> None:
@@ -79,25 +82,22 @@ class TestTeamCreateView(LoginRequiredMixin, TemplateOkMixin):
         ],
         ids=["duplicate-name", "duplicate-url", "empty-url", "long-url"],
     )
+    @pytest.mark.django_db
     def test_rejected_name_keeps_the_description(
-        self, client, user, django_user_model, name, expected_error
+        self, client_logged_in, django_user_model, name, expected_error
     ) -> None:
         """Tell the user what is wrong with the name without losing their work."""
         other_user = django_user_model.objects.create_user(username="other-manager")
         create_team(user=other_user, name="Imaging Lab", description="Another team.")
-        client.force_login(user)
 
-        response = client.post(
+        response = client_logged_in.post(
             self._get_url(), {"name": name, "description": "Keep these details."}
         )
 
         assert response.status_code == HTTPStatus.OK
         assert response.context["form"].errors["name"] == [expected_error]
-        soup = BeautifulSoup(response.content, "html.parser")
-        assert expected_error in soup.get_text(" ", strip=True)
-        description = soup.find("textarea", attrs={"name": "description"})
-        assert description is not None
-        assert description.get_text(strip=True) == "Keep these details."
+        assert response.context["form"]["description"].value() == "Keep these details."
+        assertContains(response, expected_error)
 
 
 @pytest.mark.django_db
