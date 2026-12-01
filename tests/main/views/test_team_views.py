@@ -69,6 +69,36 @@ class TestTeamCreateView(LoginRequiredMixin, TemplateOkMixin):
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == reverse("terms_acceptance")
 
+    @pytest.mark.parametrize(
+        ("name", "expected_error"),
+        [
+            ("Imaging Lab", "Team with this Name already exists."),
+            ("Imaging-Lab", "Choose a different name. The team URL is already in use."),
+            ("!!!", "Choose a name that can be used in a team URL."),
+            ("\ufb03" * 100, "Choose a name that can be used in a team URL."),
+        ],
+        ids=["duplicate-name", "duplicate-url", "empty-url", "long-url"],
+    )
+    def test_rejected_name_keeps_the_description(
+        self, client, user, django_user_model, name, expected_error
+    ) -> None:
+        """Tell the user what is wrong with the name without losing their work."""
+        other_user = django_user_model.objects.create_user(username="other-manager")
+        create_team(user=other_user, name="Imaging Lab", description="Another team.")
+        client.force_login(user)
+
+        response = client.post(
+            self._get_url(), {"name": name, "description": "Keep these details."}
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["form"].errors["name"] == [expected_error]
+        soup = BeautifulSoup(response.content, "html.parser")
+        assert expected_error in soup.get_text(" ", strip=True)
+        description = soup.find("textarea", attrs={"name": "description"})
+        assert description is not None
+        assert description.get_text(strip=True) == "Keep these details."
+
 
 @pytest.mark.django_db
 class TestTeamInvitationLinkView(LoginRequiredMixin, TemplateOkMixin):

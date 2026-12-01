@@ -78,6 +78,28 @@ class TeamCreateForm(forms.ModelForm[Team]):
         model = Team
         fields = ("name", "description")
 
+    def validate_unique(self) -> None:
+        """Report unusable team URLs on the name field, after checking the name."""
+        super().validate_unique()
+        if "name" not in self.cleaned_data:
+            return
+
+        # The model generates the slug during validation, but the form excludes it.
+        slug = self.instance.slug
+        slug_field = Team._meta.get_field("slug")
+        try:
+            if not slug:
+                raise ValidationError("The generated slug is empty.")
+            slug_field.run_validators(slug)
+        except ValidationError:
+            self.add_error("name", _("Choose a name that can be used in a team URL."))
+        else:
+            if Team.objects.filter(slug=slug).exists():
+                self.add_error(
+                    "name",
+                    _("Choose a different name. The team URL is already in use."),
+                )
+
 
 class SkillProfileForm(forms.Form):
     """Form for creating SkillProfiles for all skills in the database."""
