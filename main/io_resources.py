@@ -171,15 +171,10 @@ class RoleResource(resources.ModelResource):
         """Reject secondary domains identical to the primary before import."""
         primary_slug = str(row.get("primary_competency_domain", ""))
         secondary_slugs = str(row.get("secondary_competency_domains", "")).split("|")
-        if primary_slug and primary_slug in secondary_slugs:
-            raise ValidationError(
-                {
-                    "secondary_competency_domains": (
-                        "A secondary competency domain must be distinct "
-                        "from the primary competency domain."
-                    )
-                }
-            )
+        try:
+            Role.validate_secondary_domains(primary_slug, secondary_slugs)
+        except ValidationError as error:
+            raise ValidationError({"secondary_competency_domains": error}) from error
 
 
 class ProviderResource(resources.ModelResource):

@@ -175,6 +175,24 @@ class TestRoleAdmin(AdminMixin):
         assert role.primary_competency_domain == primary
         assert list(role.secondary_competency_domains.all()) == [secondary]
 
+    def test_reject_primary_domain_as_secondary_on_creation(
+        self, admin_client, competency_domain
+    ):
+        """A new Role cannot repeat its primary domain as a secondary domain."""
+        response = admin_client.post(
+            reverse("admin:main_role_add"),
+            {
+                "name": "Researcher",
+                "primary_competency_domain": competency_domain.pk,
+                "secondary_competency_domains": [competency_domain.pk],
+                "_save": "Save",
+            },
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert b"must be distinct" in response.content
+        assert not Role.objects.filter(name="Researcher").exists()
+
 
 class TestProviderAdmin(AdminMixin):
     """Test suite for the Provider admin views."""

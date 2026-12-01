@@ -77,18 +77,13 @@ class RoleForm(forms.ModelForm[Role]):
             return {}
         primary = cleaned_data.get("primary_competency_domain")
         secondary = cleaned_data.get("secondary_competency_domains")
-        self.instance._pending_secondary_domain_ids = (
-            {domain.pk for domain in secondary} if secondary is not None else None
-        )
-        if primary is not None and secondary is not None and primary in secondary:
-            raise ValidationError(
-                {
-                    "secondary_competency_domains": (
-                        "A secondary competency domain must be distinct "
-                        "from the primary competency domain."
-                    )
-                }
-            )
+        if primary is not None and secondary is not None:
+            try:
+                Role.validate_secondary_domains(
+                    primary.pk, {domain.pk for domain in secondary}
+                )
+            except ValidationError as error:
+                self.add_error("secondary_competency_domains", error)
         return cleaned_data
 
 
@@ -259,10 +254,7 @@ class RoleAdmin(IndentedJSONImportExportModelAdmin[Role]):
         change: bool,
     ) -> None:
         """Save mappings and warn when the curated set is empty."""
-        try:
-            super().save_related(request, form, formsets, change)
-        finally:
-            form.instance._pending_secondary_domain_ids = None
+        super().save_related(request, form, formsets, change)
         if not form.instance.competencies.exists():
             self.message_user(
                 request,

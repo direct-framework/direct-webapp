@@ -6,8 +6,6 @@ from typing import Any
 from django.conf.global_settings import LANGUAGES
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models.signals import m2m_changed
-from django.dispatch import receiver
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 from multiselectfield import MultiSelectField
@@ -167,8 +165,6 @@ class Skill(SluggedModel):
 class Role(SluggedModel):
     """Professional function with curated competency relevance."""
 
-    _pending_secondary_domain_ids: set[int] | None = None
-
     alternative_names = models.JSONField(default=list, blank=True)
     description = models.TextField(blank=True)
     primary_competency_domain = models.ForeignKey(
@@ -187,54 +183,12 @@ class Role(SluggedModel):
         related_name="roles",
     )
 
-    def clean(self) -> None:
-        """Require a primary domain and keep it distinct from secondary domains."""
-        super().clean()
-        if self._pending_secondary_domain_ids is not None:
-            has_primary_as_secondary = (
-                self.primary_competency_domain_id in self._pending_secondary_domain_ids
-            )
-        else:
-            has_primary_as_secondary = bool(
-                self.pk
-                and self.secondary_competency_domains.filter(
-                    pk=self.primary_competency_domain_id
-                ).exists()
-            )
-        if has_primary_as_secondary:
-            raise ValidationError(
-                {
-                    "secondary_competency_domains": (
-                        "A secondary competency domain must be distinct "
-                        "from the primary competency domain."
-                    )
-                }
-            )
-
-
-@receiver(m2m_changed, sender=Role.secondary_competency_domains.through)
-def validate_role_secondary_domains(
-    sender: type[models.Model],
-    instance: Role | CompetencyDomain,
-    action: str,
-    pk_set: set[int] | None,
-    reverse: bool,
-    **kwargs: Any,
-) -> None:
-    """Reject adding the primary domain to a Role's secondary domains."""
-    if action != "pre_add" or not pk_set:
-        return
-    if reverse:
-        if not isinstance(instance, CompetencyDomain):
-            return
-        for role in Role.objects.filter(pk__in=pk_set):
-            if role.primary_competency_domain_id == instance.pk:
-                raise ValidationError(
-                    "A secondary competency domain must be distinct "
-                    "from the primary competency domain."
-                )
-    elif isinstance(instance, Role):
-        if instance.primary_competency_domain_id in pk_set:
+    @staticmethod
+    def validate_secondary_domains(
+        primary: int | str | None, secondary: Collection[int] | Collection[str]
+    ) -> None:
+        """Reject a primary domain among the proposed secondary domains."""
+        if primary is not None and primary != "" and primary in secondary:
             raise ValidationError(
                 "A secondary competency domain must be distinct "
                 "from the primary competency domain."

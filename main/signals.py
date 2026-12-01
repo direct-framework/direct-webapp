@@ -5,12 +5,36 @@ from typing import Any
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
-from django.db.models.signals import post_delete, post_save, pre_delete
+from django.db import models
+from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete
 from django.dispatch import receiver
 from guardian.models import UserObjectPermission
 from guardian.shortcuts import assign_perm, remove_perm
 
-from .models import Profile, Team, TeamMembership, User
+from .models import CompetencyDomain, Profile, Role, Team, TeamMembership, User
+
+
+@receiver(m2m_changed, sender=Role.secondary_competency_domains.through)
+def validate_role_secondary_domains(
+    sender: type[models.Model],
+    instance: Role | CompetencyDomain,
+    action: str,
+    pk_set: set[int] | None,
+    reverse: bool,
+    **kwargs: Any,
+) -> None:
+    """Reject adding the primary domain to a Role's secondary domains."""
+    if action != "pre_add" or not pk_set:
+        return
+    if reverse:
+        if not isinstance(instance, CompetencyDomain):
+            return
+        for role in Role.objects.filter(pk__in=pk_set):
+            Role.validate_secondary_domains(
+                role.primary_competency_domain_id, {instance.pk}
+            )
+    elif isinstance(instance, Role):
+        Role.validate_secondary_domains(instance.primary_competency_domain_id, pk_set)
 
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL)
