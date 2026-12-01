@@ -17,7 +17,6 @@ from ..tables import TeamMembershipTable
 from ..team_services import (
     accept_invitation,
     aggregate_team_skill_profile,
-    create_team,
     generate_invitation_token,
     resolve_invitation_token,
 )
@@ -36,11 +35,9 @@ class TeamCreateView(TermsAcceptedMixin, FormView[TeamCreateForm]):
 
     def form_valid(self, form: TeamCreateForm) -> HttpResponse:
         """Create the team and take its manager to the team page."""
-        team = create_team(
-            user=self.request.user,
-            name=form.cleaned_data["name"],
-            description=form.cleaned_data["description"],
-        )
+        team = form.create_for(self.request.user)
+        if team is None:
+            return self.form_invalid(form)
         return redirect("team-detail", slug=team.slug)
 
 

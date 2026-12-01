@@ -69,11 +69,11 @@ user admin also blocks deleting a person who is the sole manager of any team.
 ## Team page
 
 Signed-in users who have accepted the terms can choose **Create team** from
-**My Teams**. They enter a name and description. The form generates the slug
-from the name and shows an error on the name field if either is already taken
-or the name cannot produce a usable slug. Successful submission opens the
-new team's page, with the creator as its only manager. Inviting members and
-promoting them to manager are separate from team creation.
+**My Teams**. They enter a name and description. The team URL is generated from
+the name. If the name or URL is already in use, or the name cannot produce a
+usable URL, the form shows an error on the name field. Successful submission
+opens the new team's page, with the creator as its only manager. Inviting
+members and promoting them to manager are separate from team creation.
 
 `TeamDetailView` shows a team at `/teams/<slug>/`. Access is checked with the
 team's Guardian `view_team` object permission, so only members (and superusers)
