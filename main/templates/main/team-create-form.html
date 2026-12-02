@@ -9,7 +9,7 @@
     <form method="post">
         {% csrf_token %}
         {{ form|crispy }}
-        <button type="submit" class="btn btn-dark">Create team</button>
+        <button type="submit" class="btn btn-primary">Create team</button>
         <a class="btn btn-secondary" href="{% url 'my_teams' %}">Cancel</a>
     </form>
 {% endblock content %}
