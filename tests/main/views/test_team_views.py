@@ -350,6 +350,22 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == reverse("terms_acceptance")
 
+    def test_only_managers_see_the_invite_members_link(
+        self, client, members, soup_factory
+    ) -> None:
+        """Managers can reach the invitation page from the team page."""
+        invite_link = tag_with_text_filter("a", "Invite members")
+        manager_link = soup_factory(authenticated=True).find(invite_link)
+
+        client.force_login(members[0])
+        member_soup = soup_factory()
+
+        assert manager_link is not None
+        assert manager_link["href"] == reverse(
+            "team-invitation-link", kwargs={"team_slug": self.team.slug}
+        )
+        assert member_soup.find(invite_link) is None
+
     def test_lists_team_members_with_their_role_by_name(
         self, django_user_model, soup_factory
     ) -> None:
