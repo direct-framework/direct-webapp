@@ -1,0 +1,15 @@
+{% extends "main/base.account.html" %}
+{% load crispy_forms_tags %}
+{% block title %}
+    Create team
+{% endblock title %}
+{% block content %}
+    <h1>Create team</h1>
+    <p>You will be the team's first manager.</p>
+    <form method="post">
+        {% csrf_token %}
+        {{ form|crispy }}
+        <button type="submit" class="btn btn-primary">Create team</button>
+        <a class="btn btn-secondary" href="{% url 'my_teams' %}">Cancel</a>
+    </form>
+{% endblock content %}

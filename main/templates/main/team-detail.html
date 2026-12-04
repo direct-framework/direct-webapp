@@ -7,7 +7,13 @@
     <h1>{{ team.name }}</h1>
     <p class="lead">{{ team.description }}</p>
     <section>
-        <h2 class="h4">Team members</h2>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <h2 class="h4 mb-0">Team members</h2>
+            {% if can_manage_members %}
+                <a class="btn btn-primary"
+                   href="{% url 'team-invitation-link' team_slug=team.slug %}">Invite members</a>
+            {% endif %}
+        </div>
         {% render_table membership_table %}
     </section>
     <section class="mt-5">

@@ -6,6 +6,7 @@ from urllib import parse as parseUrl
 
 import pytest
 from django.urls import reverse
+from pytest_django.asserts import assertContains
 
 from main.models import SkillProfile, TeamMembership, User
 from main.team_services import create_team, generate_invitation_token
@@ -16,6 +17,87 @@ from .view_utils import (
     TemplateOkMixin,
     tag_with_text_filter,
 )
+
+
+class TestTeamCreateView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
+    """Test team creation through the account form."""
+
+    _template_name = "main/team-create-form.html"
+
+    def _get_url(self, **kwargs) -> str:
+        return reverse("team-create")
+
+    @pytest.mark.django_db
+    def test_user_creates_team_as_its_only_manager(
+        self, client_logged_in, user
+    ) -> None:
+        """A user with no teams or assessments can create a team and see its roster."""
+        response = client_logged_in.post(
+            self._get_url(),
+            {"name": "Research team", "description": "A team for planning research."},
+            follow=True,
+        )
+
+        assert response.redirect_chain == [
+            (reverse("team-detail", kwargs={"slug": "research-team"}), HTTPStatus.FOUND)
+        ]
+        assertContains(response, "<h1>Research team</h1>", html=True)
+        assertContains(response, "A team for planning research.")
+        assertContains(response, "test user")
+        assertContains(response, "Manager")
+
+    @pytest.mark.django_db
+    def test_cancel_returns_to_my_teams(self, auth_soup) -> None:
+        """The create form provides a link back to My Teams."""
+        cancel_link = auth_soup.find(tag_with_text_filter("a", "Cancel"))
+
+        assert cancel_link is not None
+        assert cancel_link["href"] == reverse("my_teams")
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    @pytest.mark.django_db
+    def test_user_must_accept_terms_before_creating_a_team(
+        self, client, user, method
+    ) -> None:
+        """Users who have not accepted the terms cannot open or submit the form."""
+        user.agreed_to_tos = False
+        user.save(update_fields=["agreed_to_tos"])
+        client.force_login(user)
+
+        response = getattr(client, method)(
+            self._get_url(),
+            {"name": "Research team", "description": "A team for planning research."},
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("terms_acceptance")
+
+    @pytest.mark.parametrize(
+        ("name", "expected_error"),
+        [
+            ("Imaging Lab", "Team with this Name already exists."),
+            ("Imaging-Lab", "Choose a different name. The team URL is already in use."),
+            ("!!!", "Choose a name that can be used in a team URL."),
+            ("\ufb03" * 100, "Choose a name that can be used in a team URL."),
+        ],
+        ids=["duplicate-name", "duplicate-url", "empty-url", "long-url"],
+    )
+    @pytest.mark.django_db
+    def test_rejected_name_keeps_the_description(
+        self, client_logged_in, django_user_model, name, expected_error
+    ) -> None:
+        """Tell the user what is wrong with the name without losing their work."""
+        other_user = django_user_model.objects.create_user(username="other-manager")
+        create_team(user=other_user, name="Imaging Lab", description="Another team.")
+
+        response = client_logged_in.post(
+            self._get_url(), {"name": name, "description": "Keep these details."}
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["form"].errors["name"] == [expected_error]
+        assert response.context["form"]["description"].value() == "Keep these details."
+        assertContains(response, expected_error)
 
 
 @pytest.mark.django_db
@@ -267,6 +349,22 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
 
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == reverse("terms_acceptance")
+
+    def test_only_managers_see_the_invite_members_link(
+        self, client, members, soup_factory
+    ) -> None:
+        """Managers can reach the invitation page from the team page."""
+        invite_link = tag_with_text_filter("a", "Invite members")
+        manager_link = soup_factory(authenticated=True).find(invite_link)
+
+        client.force_login(members[0])
+        member_soup = soup_factory()
+
+        assert manager_link is not None
+        assert manager_link["href"] == reverse(
+            "team-invitation-link", kwargs={"team_slug": self.team.slug}
+        )
+        assert member_soup.find(invite_link) is None
 
     def test_lists_team_members_with_their_role_by_name(
         self, django_user_model, soup_factory

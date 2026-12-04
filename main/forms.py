@@ -6,6 +6,7 @@ from crispy_forms.helper import FormHelper
 from crispy_forms.layout import HTML, Div, Layout, Submit
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
@@ -15,7 +16,8 @@ from django_registration.forms import (
     RegistrationFormUniqueEmail,
 )
 
-from .models import Profile, Skill, SkillLevel, SkillProfile
+from .models import Profile, Skill, SkillLevel, SkillProfile, Team, User
+from .team_services import create_team
 
 
 def _build_tos_form_label() -> str:
@@ -67,6 +69,55 @@ class TermsAcceptanceForm(forms.Form):
         """Include links to terms and privacy pages in the checkbox label."""
         super().__init__(*args, **kwargs)
         self.fields["tos"].label = _(_build_tos_form_label())
+
+
+class TeamCreateForm(forms.ModelForm[Team]):
+    """Collect the details a user can set when creating a team."""
+
+    class Meta:
+        """Use the team model's name and description fields."""
+
+        model = Team
+        fields = ("name", "description")
+
+    def validate_unique(self) -> None:
+        """Report unusable team URLs on the name field, after checking the name."""
+        super().validate_unique()
+        if "name" not in self.cleaned_data:
+            return
+
+        # The model generates the slug during validation, but the form excludes it.
+        slug = self.instance.slug
+        if not slug:
+            self.add_error("name", _("Choose a name that can be used in a team URL."))
+            return
+
+        slug_field = Team._meta.get_field("slug")
+        try:
+            slug_field.run_validators(slug)
+        except ValidationError:
+            self.add_error("name", _("Choose a name that can be used in a team URL."))
+            return
+
+        if Team.objects.filter(slug=slug).exists():
+            self.add_error(
+                "name", _("Choose a different name. The team URL is already in use.")
+            )
+
+    def create_for(self, user: User) -> Team | None:
+        """Create the team from valid input, or report a new name or URL conflict."""
+        try:
+            return create_team(
+                user=user,
+                name=self.cleaned_data["name"],
+                description=self.cleaned_data["description"],
+            )
+        except (ValidationError, IntegrityError):
+            # Another request may have claimed the name or slug since validation.
+            self.validate_unique()
+            if not self.has_error("name"):
+                raise
+            return None
 
 
 class SkillProfileForm(forms.Form):

@@ -47,6 +47,7 @@ accounts_patterns = [
     path("profile/", views.UserUpdateView.as_view(), name="profile"),
     path("overview/", views.AccountOverviewView.as_view(), name="account-overview"),
     path("teams/", views.MyTeamsPageView.as_view(), name="my_teams"),
+    path("teams/create/", views.TeamCreateView.as_view(), name="team-create"),
     path(
         "download-skills-data/csv/",
         views.DownloadSkillProfileDataCsvView.as_view(),

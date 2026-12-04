@@ -1,4 +1,4 @@
-"""Views for team membership actions."""
+"""Views for teams and team membership."""
 
 from http import HTTPStatus
 from json import dumps
@@ -6,11 +6,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 from django.core.exceptions import ValidationError
 from django.http import Http404, HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.generic import DetailView, TemplateView
+from django.views.generic import DetailView, FormView, TemplateView
 from guardian.mixins import PermissionRequiredMixin
 
+from ..forms import TeamCreateForm
 from ..models import SkillLevel, Team, TeamMembership
 from ..tables import TeamMembershipTable
 from ..team_services import (
@@ -25,6 +26,21 @@ if TYPE_CHECKING:
     from ..models import User as UserType
 
 
+class TeamCreateView(TermsAcceptedMixin, FormView[TeamCreateForm]):
+    """Let a signed-in user create a team and become its first manager."""
+
+    request: AuthenticatedHttpRequest
+    form_class = TeamCreateForm
+    template_name = "main/team-create-form.html"
+
+    def form_valid(self, form: TeamCreateForm) -> HttpResponse:
+        """Create the team and take its manager to the team page."""
+        team = form.create_for(self.request.user)
+        if team is None:
+            return self.form_invalid(form)
+        return redirect("team-detail", slug=team.slug)
+
+
 class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Team]):
     """Show a team to its members."""
 
@@ -36,10 +52,13 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
     return_404 = True
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        """Add the team, its roster and its aggregate skill profile."""
+        """Add the team, its roster, manager actions and aggregate skill profile."""
         context = super().get_context_data(**kwargs)
         memberships = self.object.members.select_related("user")
         context["membership_table"] = TeamMembershipTable(memberships)
+        context["can_manage_members"] = self.request.user.has_perm(
+            "main.manage_team_members", self.object
+        )
         aggregate = aggregate_team_skill_profile(team=self.object)
         context["has_aggregate"] = bool(aggregate)
         context["chart_data"] = dumps(

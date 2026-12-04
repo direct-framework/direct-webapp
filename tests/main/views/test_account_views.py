@@ -356,6 +356,13 @@ class TestMyTeamsPageView(LoginRequiredMixin, BS4Mixin):
         assert "You are not a member of any teams yet." in page_text
         assert "Astronomy team" not in page_text
 
+    @pytest.mark.django_db
+    def test_user_without_teams_can_open_team_creation(self, auth_soup) -> None:
+        """My Teams links to team creation even before the user has a team."""
+        create_link = auth_soup.find(tag_with_text_filter("a", "Create team"))
+        assert create_link is not None
+        assert create_link["href"] == reverse("team-create")
+
     @pytest.mark.parametrize("is_manager", [False, True], ids=["member", "manager"])
     @pytest.mark.django_db
     def test_does_not_show_other_members_or_their_assessments(
