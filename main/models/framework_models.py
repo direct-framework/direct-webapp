@@ -162,6 +162,54 @@ class Skill(SluggedModel):
         return self.name + " (" + self.competency.name + ")"
 
 
+class Role(SluggedModel):
+    """Professional function with curated competency relevance."""
+
+    alternative_names = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Enter a list of names, for example ["Research Software Engineer"].',
+    )
+    description = models.TextField(blank=True)
+    primary_competency_domain = models.ForeignKey(
+        CompetencyDomain,
+        on_delete=models.PROTECT,
+        related_name="primary_roles",
+    )
+    secondary_competency_domains = models.ManyToManyField(
+        CompetencyDomain,
+        blank=True,
+        related_name="secondary_roles",
+    )
+    competencies = models.ManyToManyField(
+        Competency,
+        blank=True,
+        related_name="roles",
+    )
+
+    @staticmethod
+    def validate_secondary_domains(
+        primary: int | str | None, secondary: Collection[int] | Collection[str]
+    ) -> None:
+        """Reject a primary domain among the proposed secondary domains."""
+        if primary is not None and primary != "" and primary in secondary:
+            raise ValidationError(
+                "A secondary competency domain must be distinct "
+                "from the primary competency domain."
+            )
+
+    def clean(self) -> None:
+        """Treat a blank value as no alternative names and reject other shapes."""
+        super().clean()
+        if self.alternative_names is None:
+            self.alternative_names = []
+        names = self.alternative_names
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValidationError(
+                {"alternative_names": "Must be a 1D list of strings."}
+            )
+
+
 class SkillLevel(NamedModel):
     """Model for skill levels."""
 

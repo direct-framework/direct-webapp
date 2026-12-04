@@ -9,6 +9,7 @@ from main.io_resources import (
     LearningResourceResource,
     MultipleChoiceWidget,
     ProviderResource,
+    RoleResource,
     SkillLevelResource,
     SkillResource,
     ToolLanguageMethodologyResource,
@@ -19,10 +20,49 @@ from main.models import (
     CompetencyDomain,
     LearningResource,
     Provider,
+    Role,
     Skill,
     SkillLevel,
     ToolLanguageMethodology,
 )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("existing", [False, True])
+def test_role_import_rejects_primary_as_secondary(
+    competency_domain: CompetencyDomain, existing: bool
+) -> None:
+    """Reject an overlapping import before creating or changing a Role."""
+    if existing:
+        Role.objects.create(
+            name="Researcher",
+            slug="researcher",
+            primary_competency_domain=competency_domain,
+        )
+    dataset = Dataset(
+        [
+            "researcher",
+            "Updated Researcher",
+            competency_domain.slug,
+            competency_domain.slug,
+        ],
+        headers=[
+            "slug",
+            "name",
+            "primary_competency_domain",
+            "secondary_competency_domains",
+        ],
+    )
+
+    result = RoleResource().import_data(dataset, dry_run=False)
+
+    assert result.has_validation_errors()
+    if existing:
+        role = Role.objects.get(slug="researcher")
+        assert role.name == "Researcher"
+        assert not role.secondary_competency_domains.exists()
+    else:
+        assert not Role.objects.filter(slug="researcher").exists()
 
 
 @pytest.mark.django_db

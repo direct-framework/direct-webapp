@@ -2,7 +2,7 @@
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 from main.models import (
     Competency,
@@ -10,6 +10,7 @@ from main.models import (
     LearningResource,
     NamedModel,
     Provider,
+    Role,
     Skill,
     SkillLevel,
     SluggedModel,
@@ -85,6 +86,61 @@ def test_competency_model(
     assert competency.description == "A competency"
     assert competency.slug == "competency"
     assert competency.competency_domain == competency_domain
+
+
+@pytest.mark.django_db
+def test_role_validation_and_rename_keep_slug(
+    competency_domain: CompetencyDomain,
+) -> None:
+    """A Role keeps its canonical slug and cannot repeat its primary domain."""
+    role = Role.objects.create(
+        name="Research Software Engineer",
+        description="Supports research software.",
+        primary_competency_domain=competency_domain,
+    )
+    with pytest.raises(ValidationError, match="secondary"):
+        with transaction.atomic():
+            role.secondary_competency_domains.add(competency_domain)
+    role.name = "Renamed Role"
+    role.save()
+
+    assert role.slug == "research-software-engineer"
+
+
+@pytest.mark.django_db
+def test_role_save_does_not_validate_secondary_domains(
+    competency_domain: CompetencyDomain,
+) -> None:
+    """A direct Role save does not validate its existing secondary domains."""
+    secondary = CompetencyDomain.objects.create(
+        name="Secondary domain", description="Another domain"
+    )
+    role = Role.objects.create(
+        name="Researcher", primary_competency_domain=competency_domain
+    )
+    role.secondary_competency_domains.add(secondary)
+    role.primary_competency_domain = secondary
+
+    role.full_clean()
+    role.save()
+    role.refresh_from_db()
+    assert role.primary_competency_domain == secondary
+
+
+@pytest.mark.django_db
+def test_reverse_secondary_domain_addition_rejects_primary(
+    competency_domain: CompetencyDomain,
+) -> None:
+    """Adding a Role from a domain also rejects its primary domain."""
+    role = Role.objects.create(
+        name="Researcher", primary_competency_domain=competency_domain
+    )
+
+    with pytest.raises(ValidationError, match="must be distinct"):
+        with transaction.atomic():
+            competency_domain.secondary_roles.add(role)
+
+    assert not role.secondary_competency_domains.exists()
 
 
 @pytest.mark.django_db
