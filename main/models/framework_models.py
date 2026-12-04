@@ -165,7 +165,11 @@ class Skill(SluggedModel):
 class Role(SluggedModel):
     """Professional function with curated competency relevance."""
 
-    alternative_names = models.JSONField(default=list, blank=True)
+    alternative_names = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Enter a list of names, for example ["Research Software Engineer"].',
+    )
     description = models.TextField(blank=True)
     primary_competency_domain = models.ForeignKey(
         CompetencyDomain,
@@ -192,6 +196,17 @@ class Role(SluggedModel):
             raise ValidationError(
                 "A secondary competency domain must be distinct "
                 "from the primary competency domain."
+            )
+
+    def clean(self) -> None:
+        """Treat a blank value as no alternative names and reject other shapes."""
+        super().clean()
+        if self.alternative_names is None:
+            self.alternative_names = []
+        names = self.alternative_names
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValidationError(
+                {"alternative_names": "Must be a 1D list of strings."}
             )
 
 
