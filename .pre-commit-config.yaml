@@ -59,7 +59,7 @@ repos:
         args: [-I, .codespell_ignore.txt]
         exclude: ^main/static/assets/|^node/package-lock.json$|^direct_webapp/fixtures/framework-2-0.json$
   - repo: https://github.com/djlint/djLint
-    rev: v1.54.2
+    rev: v1.54.5
     hooks:
       - id: djlint-django
       - id: djlint-reformat-django
