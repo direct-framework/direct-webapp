@@ -1,9 +1,0 @@
-<form method="post"
-      action="{% url 'team-member-role' team_slug=membership_table.team_slug membership_id=record.pk %}">
-    {% csrf_token %}
-    <input type="hidden" name="manager" value="{{ manager_value }}">
-    <button type="submit" class="btn {{ button_style }} btn-sm">
-        <span class="visually-hidden">{{ record.user.get_full_name|default:record.user.username }}:</span>
-        {{ button_text }}
-    </button>
-</form>

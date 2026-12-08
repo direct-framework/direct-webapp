@@ -12,8 +12,17 @@
         <span class="visually-hidden">{{ record.user.get_full_name|default:record.user.username }}:</span>
         Remove manager role
     </a>
-{% elif record.manager %}
-    {% include "main/snippets/team-membership-role-form.html" with manager_value="false" button_text="Remove manager role" button_style="btn-outline-danger" %}
 {% else %}
-    {% include "main/snippets/team-membership-role-form.html" with manager_value="true" button_text="Make manager" button_style="btn-outline-primary" %}
+    <form method="post"
+          action="{% url 'team-member-role' team_slug=membership_table.team_slug membership_id=record.pk %}">
+        {% csrf_token %}
+        <input type="hidden"
+               name="manager"
+               value="{% if record.manager %}false{% else %}true{% endif %}">
+        <button type="submit"
+                class="btn {% if record.manager %}btn-outline-danger{% else %}btn-outline-primary{% endif %} btn-sm">
+            <span class="visually-hidden">{{ record.user.get_full_name|default:record.user.username }}:</span>
+            {% if record.manager %}Remove manager role{% else %}Make manager{% endif %}
+        </button>
+    </form>
 {% endif %}
