@@ -19,8 +19,10 @@ from .models import (
     LearningResource,
     Provider,
     Role,
+    RoleTitle,
     Skill,
     SkillLevel,
+    SluggedBaseModel,
     SluggedModel,
     ToolLanguageMethodology,
 )
@@ -51,7 +53,7 @@ class SluggedM2MWidget(ManyToManyWidget):
 
     def __init__(
         self,
-        model: type[SluggedModel],
+        model: type[SluggedBaseModel],
         column_name: str,
         ignore_missing: bool = False,
         **kwargs: Any,
@@ -135,46 +137,6 @@ class CompetencyResource(resources.ModelResource):
         skip_unchanged = True
         import_id_fields = ("slug",)
         exclude = ("id",)
-
-
-class RoleResource(resources.ModelResource):
-    """Import and export Roles using slug-keyed relationships."""
-
-    primary_competency_domain = fields.Field(
-        "primary_competency_domain",
-        widget=SluggedFKWidget(CompetencyDomain, "primary_competency_domain"),
-    )
-    secondary_competency_domains = fields.Field(
-        "secondary_competency_domains",
-        widget=SluggedM2MWidget(CompetencyDomain, "secondary_competency_domains"),
-    )
-    competencies = fields.Field(
-        "competencies",
-        widget=SluggedM2MWidget(Competency, "competencies"),
-    )
-
-    class Meta:
-        """Meta options for RoleResource."""
-
-        model = Role
-        skip_unchanged = True
-        import_id_fields = ("slug",)
-        exclude = ("id",)
-        clean_model_instances = True
-
-    def before_save_instance(
-        self,
-        instance: Role,
-        row: Mapping[str, Any],
-        **kwargs: Any,
-    ) -> None:
-        """Reject secondary domains identical to the primary before import."""
-        primary_slug = str(row.get("primary_competency_domain", ""))
-        secondary_slugs = str(row.get("secondary_competency_domains", "")).split("|")
-        try:
-            Role.validate_secondary_domains(primary_slug, secondary_slugs)
-        except ValidationError as error:
-            raise ValidationError({"secondary_competency_domains": error}) from error
 
 
 class ProviderResource(resources.ModelResource):
@@ -310,6 +272,84 @@ class EventResource(resources.ModelResource):
         model = Event
         skip_unchanged = True
         import_id_fields = ("title", "start_date")
+        exclude = ("id",)
+
+
+class RoleResource(resources.ModelResource):
+    """Import and export Roles using slug-keyed relationships."""
+
+    alternative_names = fields.Field(
+        "alternative_names",
+        widget=SluggedM2MWidget(RoleTitle, "alternative_names"),
+    )
+    primary_competency_domain = fields.Field(
+        "primary_competency_domain",
+        widget=SluggedFKWidget(CompetencyDomain, "primary_competency_domain"),
+    )
+    secondary_competency_domains = fields.Field(
+        "secondary_competency_domains",
+        widget=SluggedM2MWidget(CompetencyDomain, "secondary_competency_domains"),
+    )
+    competencies = fields.Field(
+        "competencies",
+        widget=SluggedM2MWidget(Competency, "competencies"),
+    )
+
+    class Meta:
+        """Meta options for RoleResource."""
+
+        model = Role
+        skip_unchanged = True
+        import_id_fields = ("slug",)
+        exclude = ("id",)
+        clean_model_instances = True
+
+    def import_field(
+        self,
+        field: fields.Field,
+        instance: Role,
+        row: dict[str, Any],
+        is_m2m: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        """Preserve the current-name title when replacing imported titles."""
+        if (
+            is_m2m
+            and field.attribute == "alternative_names"
+            and field.column_name in row
+        ):
+            titles = list(field.clean(row, **kwargs))
+            canonical = instance.alternative_names.get(name=instance.name)
+            instance.alternative_names.set([*titles, canonical])
+        else:
+            super().import_field(field, instance, row, is_m2m, **kwargs)
+
+    def before_save_instance(
+        self,
+        instance: Role,
+        row: Mapping[str, Any],
+        **kwargs: Any,
+    ) -> None:
+        """Validate relationships before saving the Role."""
+        if "alternative_names" in row:
+            self.fields["alternative_names"].clean(row, **kwargs)
+        primary_slug = str(row.get("primary_competency_domain", ""))
+        secondary_slugs = str(row.get("secondary_competency_domains", "")).split("|")
+        try:
+            Role.validate_secondary_domains(primary_slug, secondary_slugs)
+        except ValidationError as error:
+            raise ValidationError({"secondary_competency_domains": error}) from error
+
+
+class RoleTitleResource(resources.ModelResource):
+    """A ModelResource to facilitate importing and exporting Provider."""
+
+    class Meta:
+        """Meta options for ProviderResource."""
+
+        model = RoleTitle
+        skip_unchanged = True
+        import_id_fields = ("slug",)
         exclude = ("id",)
 
 

@@ -4,13 +4,12 @@ import json
 from collections.abc import Sequence
 from typing import Any, TypeVar
 
-from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Model, Q, QuerySet
-from django.forms import ModelForm
+from django.forms import ModelForm, Widget
 from django.forms.models import BaseInlineFormSet
 from django.http import HttpRequest
 from django.utils.html import format_html
@@ -27,6 +26,7 @@ from .io_resources import (
     LearningResourceResource,
     ProviderResource,
     RoleResource,
+    RoleTitleResource,
     SkillLevelResource,
     SkillResource,
     ToolLanguageMethodologyResource,
@@ -39,6 +39,7 @@ from .models import (
     Profile,
     Provider,
     Role,
+    RoleTitle,
     Skill,
     SkillLevel,
     SkillProfile,
@@ -59,32 +60,6 @@ class IndentedJSON(base_formats.JSON):
 
 
 _ModelT = TypeVar("_ModelT", bound=Model)
-
-
-class RoleForm(forms.ModelForm[Role]):
-    """Validate independent Role domain mappings."""
-
-    class Meta:
-        """Configure the Role admin form fields."""
-
-        model = Role
-        fields = "__all__"
-
-    def clean(self) -> dict[str, Any]:
-        """Reject a secondary domain identical to the primary domain."""
-        cleaned_data = super().clean()
-        if cleaned_data is None:
-            return {}
-        primary = cleaned_data.get("primary_competency_domain")
-        secondary = cleaned_data.get("secondary_competency_domains")
-        if primary is not None and secondary is not None:
-            try:
-                Role.validate_secondary_domains(
-                    primary.pk, {domain.pk for domain in secondary}
-                )
-            except ValidationError as error:
-                self.add_error("secondary_competency_domains", error)
-        return cleaned_data
 
 
 class IndentedJSONImportExportModelAdmin(ImportExportModelAdmin[_ModelT]):
@@ -233,40 +208,6 @@ class CompetencyDomainAdmin(IndentedJSONImportExportModelAdmin[CompetencyDomain]
                 "will be deleted."
             )
         return deleted_objects, model_count, perms_needed, protected
-
-
-@admin.register(Role)
-class RoleAdmin(IndentedJSONImportExportModelAdmin[Role]):
-    """Admin class for Role catalogue entries."""
-
-    list_display = ("name", "primary_competency_domain")
-    search_fields = ("name", "alternative_names", "description")
-    list_filter = ("primary_competency_domain", "secondary_competency_domains")
-    filter_horizontal = ("secondary_competency_domains", "competencies")
-    resource_classes = (RoleResource,)
-    form = RoleForm
-
-    def save_related(
-        self,
-        request: HttpRequest,
-        form: ModelForm[Role],
-        formsets: Sequence[Any],
-        change: bool,
-    ) -> None:
-        """Save mappings and warn when the curated set is empty."""
-        super().save_related(request, form, formsets, change)
-        if not form.instance.competencies.exists():
-            self.message_user(
-                request,
-                "This Role has no Competencies.",
-                level=messages.WARNING,
-            )
-        if not form.instance.secondary_competency_domains.exists():
-            self.message_user(
-                request,
-                "This Role has no Secondary Competency Domains.",
-                level=messages.WARNING,
-            )
 
 
 class LearningResourceInline(admin.TabularInline[LearningResource, Provider]):
@@ -459,7 +400,7 @@ class TeamMembershipInlineFormSet(
 ):
     """Keep each team manager-editable through admin membership changes."""
 
-    class ReadOnlyUserWidget(forms.Widget):
+    class ReadOnlyUserWidget(Widget):
         """Render an existing member's name as plain, non-editable text."""
 
         def __init__(self, display_name: str) -> None:
@@ -536,3 +477,111 @@ class TeamAdmin(GuardedModelAdmin):
         for membership in formset.deleted_objects:
             membership.delete()
         formset.save_m2m()
+
+
+class RoleForm(ModelForm[Role]):
+    """Validate independent Role domain mappings."""
+
+    class Meta:
+        """Configure the Role admin form fields."""
+
+        model = Role
+        fields = "__all__"
+
+    def clean(self) -> dict[str, Any]:
+        """Reject a secondary domain identical to the primary domain."""
+        cleaned_data = super().clean()
+        if cleaned_data is None:
+            return {}
+        primary = cleaned_data.get("primary_competency_domain")
+        secondary = cleaned_data.get("secondary_competency_domains")
+        if primary is not None and secondary is not None:
+            try:
+                Role.validate_secondary_domains(
+                    primary.pk, {domain.pk for domain in secondary}
+                )
+            except ValidationError as error:
+                self.add_error("secondary_competency_domains", error)
+        return cleaned_data
+
+
+class RoleTitleInlineFormSet(BaseInlineFormSet[Model, Role, ModelForm[Model]]):
+    """Protect the Role's current name when editing its title links."""
+
+    def clean(self) -> None:
+        """Reject deleting or replacing the current-name title."""
+        super().clean()
+        if any(self.errors):
+            return
+        canonical_id = (
+            RoleTitle.objects.filter(name=self.instance.name)
+            .values_list("pk", flat=True)
+            .first()
+        )
+        if canonical_id is None:
+            return
+        for form in self.forms:
+            if form.initial.get("roletitle") != canonical_id:
+                continue
+            title = form.cleaned_data.get("roletitle")
+            if (
+                form.cleaned_data.get("DELETE")
+                or title is None
+                or title.pk != canonical_id
+            ):
+                raise ValidationError("A Role must retain its current name as a title.")
+
+
+class RoleTitleInline(admin.TabularInline[Model, Role]):
+    """Manage a Role's shared titles."""
+
+    model = Role.alternative_names.through
+    formset = RoleTitleInlineFormSet
+    extra = 1
+    verbose_name = "Role title"
+    verbose_name_plural = "Role titles"
+
+
+@admin.register(Role)
+class RoleAdmin(IndentedJSONImportExportModelAdmin[Role]):
+    """Admin class for Role catalogue entries."""
+
+    list_display = ("name", "primary_competency_domain")
+    search_fields = ("name", "alternative_names__name", "description")
+    list_filter = ("primary_competency_domain", "secondary_competency_domains")
+    filter_horizontal = ("secondary_competency_domains", "competencies")
+    resource_classes = (RoleResource,)
+    form = RoleForm
+    exclude = ("alternative_names",)
+    inlines = (RoleTitleInline,)
+
+    def save_related(
+        self,
+        request: HttpRequest,
+        form: ModelForm[Role],
+        formsets: Sequence[Any],
+        change: bool,
+    ) -> None:
+        """Save mappings and warn when the curated set is empty."""
+        super().save_related(request, form, formsets, change)
+        if not form.instance.competencies.exists():
+            self.message_user(
+                request,
+                "This Role has no Competencies.",
+                level=messages.WARNING,
+            )
+        if not form.instance.secondary_competency_domains.exists():
+            self.message_user(
+                request,
+                "This Role has no Secondary Competency Domains.",
+                level=messages.WARNING,
+            )
+
+
+@admin.register(RoleTitle)
+class RoleTitleAdmin(IndentedJSONImportExportModelAdmin[RoleTitle]):
+    """Admin class for Role catalogue entries."""
+
+    list_display = ("name",)
+    search_fields = ("name",)
+    resource_classes = (RoleTitleResource,)

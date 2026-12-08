@@ -5,7 +5,7 @@ from typing import Any
 
 from django.conf.global_settings import LANGUAGES
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 from multiselectfield import MultiSelectField
@@ -32,8 +32,8 @@ class NamedModel(models.Model):
         super().save(**kwargs)
 
 
-class SluggedModel(NamedModel):
-    """Abstract base model with slug field."""
+class SluggedBaseModel(models.Model):
+    """Abstract base model with shared slug generation and validation."""
 
     slug = models.SlugField(
         unique=True,
@@ -43,14 +43,18 @@ class SluggedModel(NamedModel):
     )
 
     class Meta:
-        """Meta options to define SluggedModel as abstract."""
+        """Meta options to define SluggedBaseModel as abstract."""
 
         abstract = True
+
+    def slug_source(self) -> str:
+        """Return the text used to generate a slug."""
+        raise NotImplementedError
 
     def validate_unique(self, exclude: Collection[str] | None = None) -> None:
         """Validate the auto-generated slug field."""
         if not self.slug:
-            self.slug = slugify(self.name)
+            self.slug = slugify(self.slug_source())
         try:
             super().validate_unique(exclude=exclude)
         except ValidationError as e:
@@ -71,6 +75,19 @@ class SluggedModel(NamedModel):
             self.validate_unique(exclude=all_fields)
 
         super().save(**kwargs)
+
+
+class SluggedModel(SluggedBaseModel, NamedModel):
+    """Abstract named model with a slug."""
+
+    class Meta:
+        """Meta options to define SluggedModel as abstract."""
+
+        abstract = True
+
+    def slug_source(self) -> str:
+        """Generate the slug from the model's name."""
+        return self.name
 
 
 class CompetencyDomain(SluggedModel):
@@ -162,13 +179,50 @@ class Skill(SluggedModel):
         return self.name + " (" + self.competency.name + ")"
 
 
+class RoleTitle(SluggedBaseModel):
+    """A title shared by one or more Roles."""
+
+    name = models.CharField(unique=True, max_length=200)
+
+    def slug_source(self) -> str:
+        """Provide the title to the shared slug generation rules."""
+        return self.name
+
+    def __str__(self) -> str:
+        """Return the title."""
+        return self.name
+
+    def clean(self) -> None:
+        """Protect titles that are the current name of a linked Role."""
+        super().clean()
+        if self.pk:
+            previous = (
+                RoleTitle.objects.filter(pk=self.pk).values("name", "slug").first()
+            )
+            if (
+                previous
+                and (previous["name"] != self.name or previous["slug"] != self.slug)
+                and self.roles.filter(name=previous["name"]).exists()
+            ):
+                raise ValidationError(
+                    "A Role's current-name title cannot be changed here."
+                )
+
+    def save(self, **kwargs: Any) -> None:
+        """Validate the title before saving."""
+        self.full_clean()
+        super().save(**kwargs)
+
+
 class Role(SluggedModel):
     """Professional function with curated competency relevance."""
 
-    alternative_names = models.JSONField(
-        default=list,
+    _titles_to_cleanup: list[int]
+
+    alternative_names = models.ManyToManyField(
+        RoleTitle,
         blank=True,
-        help_text='Enter a list of names, for example ["Research Software Engineer"].',
+        related_name="roles",
     )
     description = models.TextField(blank=True)
     primary_competency_domain = models.ForeignKey(
@@ -199,15 +253,20 @@ class Role(SluggedModel):
             )
 
     def clean(self) -> None:
-        """Treat a blank value as no alternative names and reject other shapes."""
+        """Validate the title that will be created for the Role's name."""
         super().clean()
-        if self.alternative_names is None:
-            self.alternative_names = []
-        names = self.alternative_names
-        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-            raise ValidationError(
-                {"alternative_names": "Must be a 1D list of strings."}
-            )
+        if self.name and not RoleTitle.objects.filter(name=self.name).exists():
+            try:
+                RoleTitle(name=self.name).full_clean()
+            except ValidationError as error:
+                raise ValidationError({"name": error.messages}) from error
+
+    def save(self, **kwargs: Any) -> None:
+        """Save the Role and link a title for its current name atomically."""
+        with transaction.atomic():
+            super().save(**kwargs)
+            title, _ = RoleTitle.objects.get_or_create(name=self.name)
+            self.alternative_names.add(title)
 
 
 class SkillLevel(NamedModel):

@@ -11,7 +11,72 @@ from django.dispatch import receiver
 from guardian.models import UserObjectPermission
 from guardian.shortcuts import assign_perm, remove_perm
 
-from .models import CompetencyDomain, Profile, Role, Team, TeamMembership, User
+from .models import (
+    CompetencyDomain,
+    Profile,
+    Role,
+    RoleTitle,
+    Team,
+    TeamMembership,
+    User,
+)
+
+
+@receiver(m2m_changed, sender=Role.alternative_names.through)
+def protect_role_canonical_title(
+    sender: type[models.Model],
+    instance: Role | RoleTitle,
+    action: str,
+    pk_set: set[int] | None,
+    reverse: bool,
+    **kwargs: Any,
+) -> None:
+    """Prevent unlinking a Role's current name through either relation manager."""
+    if action in {"post_remove", "post_clear"}:
+        title_ids = {instance.pk} if reverse else (pk_set or set())
+        RoleTitle.objects.filter(pk__in=title_ids, roles__isnull=True).delete()
+        return
+    if action not in {"pre_remove", "pre_clear"}:
+        return
+    if reverse and isinstance(instance, RoleTitle):
+        roles = instance.roles.all()
+        if action == "pre_remove":
+            roles = roles.filter(pk__in=pk_set or set())
+        if roles.filter(name=instance.name).exists():
+            raise ValidationError("A Role must retain its current name as a title.")
+    elif isinstance(instance, Role):
+        titles = instance.alternative_names.filter(name=instance.name)
+        if action == "pre_remove":
+            titles = titles.filter(pk__in=pk_set or set())
+        if titles.exists():
+            raise ValidationError("A Role must retain its current name as a title.")
+
+
+@receiver(pre_delete, sender=Role)
+def collect_role_titles(sender: type[Role], instance: Role, **kwargs: Any) -> None:
+    """Remember titles before Django removes a deleted Role's links."""
+    instance._titles_to_cleanup = list(
+        instance.alternative_names.values_list("pk", flat=True)
+    )
+
+
+@receiver(pre_delete, sender=RoleTitle)
+def prevent_deleting_canonical_title(
+    sender: type[RoleTitle], instance: RoleTitle, **kwargs: Any
+) -> None:
+    """Prevent deletion of a title that is a linked Role's current name."""
+    if instance.roles.filter(name=instance.name).exists():
+        raise ValidationError("A Role's current name cannot be deleted.")
+
+
+@receiver(post_delete, sender=Role)
+def delete_orphaned_role_titles(
+    sender: type[Role], instance: Role, **kwargs: Any
+) -> None:
+    """Delete titles whose last Role has been deleted."""
+    RoleTitle.objects.filter(
+        pk__in=instance._titles_to_cleanup, roles__isnull=True
+    ).delete()
 
 
 @receiver(m2m_changed, sender=Role.secondary_competency_domains.through)
