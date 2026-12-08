@@ -50,8 +50,8 @@ be unavailable.
 The exports use the existing import/export resources and their field definitions.
 Foreign-key relationships are represented by related slugs, and many-to-many
 relationships are represented by pipe-separated slugs rather than JSON arrays.
-The existing nested downloads at `/framework-json/` and `/framework-csv/` remain
-available with their existing formats and response structures.
+The existing hierarchy downloads at `/framework-json/` and `/framework-csv/`
+remain available with their existing formats and response structures.
 
 ## Current Status
 
