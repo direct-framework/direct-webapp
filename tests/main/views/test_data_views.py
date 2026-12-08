@@ -16,7 +16,7 @@ class TestFrameworkJSONView:
     """Test suite for the framework JSON download view."""
 
     def _get_url(self):
-        return reverse("framework_json")
+        return f"{reverse('framework-core-export')}?format=json"
 
     def test_get_downloads_framework_json(self, mocker, client):
         """Test the GET returns the framework JSON as a named attachment."""
@@ -53,7 +53,7 @@ class TestFrameworkCSVView:
     """Test suite for the framework CSV download view."""
 
     def _get_url(self):
-        return reverse("framework_csv")
+        return f"{reverse('framework-core-export')}?format=csv"
 
     def test_get_downloads_nested_framework_csv(self, mocker, client):
         """Test the CSV download flattens domains, competencies, and skills."""

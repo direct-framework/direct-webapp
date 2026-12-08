@@ -59,17 +59,17 @@ class FrameworkModelExportView(View):
         model, resource_class = export_mapping
 
         format_name = request.GET.get("format", "json")
-        export_format = next(
-            (
-                available_format()
-                for available_format in base_formats.DEFAULT_FORMATS
-                if available_format().can_export()
-                and str(available_format().get_title()).lower() == format_name
-            ),
-            None,
-        )
+        available_formats = {
+            str(available_format().get_title()).lower(): available_format()
+            for available_format in base_formats.DEFAULT_FORMATS
+            if available_format().can_export()
+        }
+        export_format = available_formats.get(format_name)
         if export_format is None:
-            return HttpResponseBadRequest("Unsupported export format.")
+            return HttpResponseBadRequest(
+                f"Export format '{format_name}' is not supported. "
+                f"Select one of: {str(list(available_formats.keys())).strip('[]')}"
+            )
 
         dataset = resource_class().export(model._default_manager.all())
         filename = f"{resource_name}.{export_format.get_extension()}"
@@ -80,17 +80,17 @@ class FrameworkModelExportView(View):
         )
 
 
-class FrameworkJSONView(View):
-    """A view that downloads the core framework as a JSON file.
+class FrameworkCoreView(View):
+    """A view that downloads the core framework as a JSON or CSV file.
 
     The core framework contains just competency domains, competencies and skills.
     """
 
-    def get(self, request: HttpRequest) -> HttpResponse:
-        """Return the nested framework data as an indented JSON attachment.
+    def _json_response(self, framework: dict[str, Any]) -> HttpResponse:
+        """Return the nested core framework as a JSON response.
 
         Args:
-            request: A GET request with no required parameters.
+            framework: Dictionary of the nested core framework
 
         Returns:
             A JSON response named ``framework.json`` with a ``competency_domains`` list.
@@ -99,23 +99,16 @@ class FrameworkJSONView(View):
             description.
         """
         return JsonResponse(
-            export_skills_competencies(),
+            framework,
             json_dumps_params=dict(indent=2),
             headers={"Content-Disposition": 'attachment; filename="framework.json"'},
         )
 
-
-class FrameworkCSVView(View):
-    """A view that downloads the core framework as a CSV file.
-
-    The core framework contains only competency domains, competencies and skills.
-    """
-
-    def get(self, request: HttpRequest) -> HttpResponse:
-        """Define the GET response.
+    def _csv_response(self, framework: dict[str, Any]) -> HttpResponse:
+        """Return the nested core framework as a CSV response.
 
         Args:
-            request: A GET request with no required parameters.
+            framework: Dictionary of the nested core framework
 
         Returns:
             An HTTP response containing the full framework as a CSV attachment.
@@ -131,7 +124,6 @@ class FrameworkCSVView(View):
             Description and slug refer to either competency_domain, competency or skill,
             depending on which of these is not empty for any given row.
         """
-        framework = export_skills_competencies()
         response = HttpResponse(
             content_type="text/csv",
             headers={"Content-Disposition": 'attachment; filename="framework.csv"'},
@@ -167,3 +159,29 @@ class FrameworkCSVView(View):
                     )
 
         return response
+
+    def get(self, request: HttpRequest) -> HttpResponse:
+        """Return the nested core framework data as a JSON or CSV attachment.
+
+        Args:
+            request: A GET request with a parameter `format`, which is either
+                'csv' or 'json'. Defaults to 'json' if not provided.
+
+        Returns:
+            A JSON response named ``framework.json`` with a ``competency_domains`` list.
+            Each domain contains its competencies, and each competency contains its
+            skills. Domains, competencies, and skills include their slug, name, and
+            description.
+        """
+        format_name = request.GET.get("format", "json")
+        if format_name not in ["json", "csv"]:
+            return HttpResponseBadRequest(
+                f"Export format '{format_name}' is not supported. "
+                "Must be 'csv' or 'json'."
+            )
+
+        framework = export_skills_competencies()
+
+        if format_name == "csv":
+            return self._csv_response(framework)
+        return self._json_response(framework)
