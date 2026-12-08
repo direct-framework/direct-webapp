@@ -1,11 +1,83 @@
 """Views for getting data from the framework database."""
 
+from __future__ import annotations
+
 import csv
+from typing import Any
 
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.db.models import Model
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseNotFound,
+    JsonResponse,
+)
 from django.views import View
+from import_export import resources
+from import_export.formats import base_formats
 
-from ..io_resources import export_skills_competencies
+from ..io_resources import (
+    CompetencyDomainResource,
+    CompetencyResource,
+    LearningResourceResource,
+    ProviderResource,
+    SkillLevelResource,
+    SkillResource,
+    ToolLanguageMethodologyResource,
+    export_skills_competencies,
+)
+
+FRAMEWORK_EXPORTS: dict[str, tuple[type[Model], type[resources.ModelResource[Any]]]] = {
+    "competency-domains": (
+        CompetencyDomainResource.Meta.model,
+        CompetencyDomainResource,
+    ),
+    "competencies": (CompetencyResource.Meta.model, CompetencyResource),
+    "skills": (SkillResource.Meta.model, SkillResource),
+    "skill-levels": (SkillLevelResource.Meta.model, SkillLevelResource),
+    "providers": (ProviderResource.Meta.model, ProviderResource),
+    "learning-resources": (
+        LearningResourceResource.Meta.model,
+        LearningResourceResource,
+    ),
+    "tools-languages-methodologies": (
+        ToolLanguageMethodologyResource.Meta.model,
+        ToolLanguageMethodologyResource,
+    ),
+}
+
+
+class FrameworkModelExportView(View):
+    """Provide anonymous, read-only exports of explicitly mapped framework models."""
+
+    def get(self, request: HttpRequest, resource_name: str) -> HttpResponse:
+        """Return the complete model resource in a requested default format."""
+        export_mapping = FRAMEWORK_EXPORTS.get(resource_name)
+        if export_mapping is None:
+            return HttpResponseNotFound("Unknown framework export.")
+        model, resource_class = export_mapping
+
+        format_name = request.GET.get("format", "json")
+        export_format = next(
+            (
+                available_format()
+                for available_format in base_formats.DEFAULT_FORMATS
+                if available_format().can_export()
+                and str(available_format().get_title()).lower() == format_name
+            ),
+            None,
+        )
+        if export_format is None:
+            return HttpResponseBadRequest("Unsupported export format.")
+
+        dataset = resource_class().export(model._default_manager.all())
+        filename = f"{resource_name}.{export_format.get_extension()}"
+        return HttpResponse(
+            export_format.export_data(dataset),
+            content_type=export_format.get_content_type(),
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
 
 class FrameworkJSONView(View):

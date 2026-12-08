@@ -99,6 +99,11 @@ urlpatterns = [
     path("our-team/", views.TeamPageView.as_view(), name="our_team"),
     path("get-involved/", views.GetInvolvedPageView.as_view(), name="get_involved"),
     path("events/", views.EventsPageView.as_view(), name="events"),
+    path(
+        "api/framework/<slug:resource_name>/",
+        views.FrameworkModelExportView.as_view(),
+        name="framework-model-export",
+    ),
     path("framework-json/", views.FrameworkJSONView.as_view(), name="framework_json"),
     path("framework-csv/", views.FrameworkCSVView.as_view(), name="framework_csv"),
     path(
