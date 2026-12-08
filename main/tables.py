@@ -160,21 +160,39 @@ class TeamMembershipTable(tables.Table):
 
     name = tables.Column(accessor="user", verbose_name="Name", orderable=False)
     role = tables.Column(accessor="manager", verbose_name="Role", orderable=False)
+    actions = tables.TemplateColumn(
+        template_name="main/snippets/team-membership-actions.html",
+        verbose_name="Actions",
+        orderable=False,
+    )
 
     class Meta:
         """Meta options for the TeamMembershipTable."""
 
         model = TeamMembership
-        fields = ("name", "role")
+        fields = ("name", "role", "actions")
 
-    def __init__(self, data: Iterable[TeamMembership]) -> None:
+    def __init__(
+        self,
+        data: Iterable[TeamMembership],
+        *,
+        team_slug: str,
+        current_user_id: int,
+        sole_manager_id: int | None,
+        can_manage_members: bool,
+    ) -> None:
         """Sort members by the same name shown in the table."""
+        self.team_slug = team_slug
+        self.current_user_id = current_user_id
+        self.sole_manager_id = sole_manager_id
         super().__init__(
             sorted(
                 data,
                 key=lambda membership: self._display_name(membership.user).casefold(),
             )
         )
+        if not can_manage_members:
+            self.columns.hide("actions")
 
     @staticmethod
     def _display_name(user: User) -> str:

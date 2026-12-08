@@ -4,10 +4,12 @@ from http import HTTPStatus
 from json import dumps
 from typing import TYPE_CHECKING, Any, cast
 
+from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views import View
 from django.views.generic import DetailView, FormView, TemplateView
 from guardian.mixins import PermissionRequiredMixin
 
@@ -17,6 +19,7 @@ from ..tables import TeamMembershipTable
 from ..team_services import (
     accept_invitation,
     aggregate_team_skill_profile,
+    change_member_role,
     generate_invitation_token,
     resolve_invitation_token,
 )
@@ -54,11 +57,21 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         """Add the team, its roster, manager actions and aggregate skill profile."""
         context = super().get_context_data(**kwargs)
-        memberships = self.object.members.select_related("user")
-        context["membership_table"] = TeamMembershipTable(memberships)
-        context["can_manage_members"] = self.request.user.has_perm(
+        memberships = list(self.object.members.select_related("user"))
+        manager_ids = [
+            membership.user_id for membership in memberships if membership.manager
+        ]
+        can_manage_members = self.request.user.has_perm(
             "main.manage_team_members", self.object
         )
+        context["membership_table"] = TeamMembershipTable(
+            memberships,
+            team_slug=self.object.slug,
+            current_user_id=self.request.user.pk,
+            sole_manager_id=manager_ids[0] if len(manager_ids) == 1 else None,
+            can_manage_members=can_manage_members,
+        )
+        context["can_manage_members"] = can_manage_members
         aggregate = aggregate_team_skill_profile(team=self.object)
         context["has_aggregate"] = bool(aggregate)
         context["chart_data"] = dumps(
@@ -68,6 +81,87 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
             list(SkillLevel.objects.values("level", "name"))
         )
         return context
+
+
+class TeamManagerRoleConfirmationView(
+    TermsAcceptedMixin, PermissionRequiredMixin, TemplateView
+):
+    """Ask a manager to confirm before removing their own manager role."""
+
+    request: AuthenticatedHttpRequest
+    template_name = "main/team_manager_role_confirmation.html"
+    login_url: str
+    permission_required = "main.manage_team_members"
+    return_404 = True
+    team: Team
+
+    def get_permission_object(self) -> Team:
+        """Return the team whose manager permission is required."""
+        self.team = get_object_or_404(Team, slug=self.kwargs["team_slug"])
+        return self.team
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """Add the signed-in manager's membership to the confirmation page."""
+        context = super().get_context_data(**kwargs)
+        context["team"] = self.team
+        context["membership"] = get_object_or_404(
+            TeamMembership,
+            team=self.team,
+            user=self.request.user,
+            manager=True,
+        )
+        return context
+
+
+class TeamMemberRoleView(TermsAcceptedMixin, PermissionRequiredMixin, View):
+    """Let team managers set a member's role."""
+
+    request: AuthenticatedHttpRequest
+    login_url: str
+    permission_required = "main.manage_team_members"
+    return_404 = True
+    team: Team
+
+    def get_permission_object(self) -> Team:
+        """Return the team whose manager permission is required."""
+        self.team = get_object_or_404(Team, slug=self.kwargs["team_slug"])
+        return self.team
+
+    def post(
+        self, request: AuthenticatedHttpRequest, team_slug: str, membership_id: int
+    ) -> HttpResponse:
+        """Set the requested role and return the manager to the team page."""
+        membership = get_object_or_404(TeamMembership, pk=membership_id, team=self.team)
+        manager_value = request.POST.get("manager")
+        if manager_value not in {"true", "false"}:
+            return HttpResponseBadRequest("manager must be 'true' or 'false'.")
+
+        is_manager = manager_value == "true"
+        try:
+            change_member_role(
+                team=self.team,
+                actor=cast("UserType", request.user),
+                member=membership.user,
+                is_manager=is_manager,
+            )
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        else:
+            if membership.user == request.user and not is_manager:
+                messages.success(request, "You are no longer a manager of this team.")
+            elif is_manager:
+                messages.success(
+                    request,
+                    f"{membership.user.get_full_name() or membership.user.username} "
+                    "is now a manager of this team.",
+                )
+            else:
+                messages.success(
+                    request,
+                    f"{membership.user.get_full_name() or membership.user.username} "
+                    "is no longer a manager of this team.",
+                )
+        return redirect("team-detail", slug=self.team.slug)
 
 
 class TeamInvitationLinkView(TermsAcceptedMixin, PermissionRequiredMixin, TemplateView):
