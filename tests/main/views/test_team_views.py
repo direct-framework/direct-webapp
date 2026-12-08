@@ -274,6 +274,262 @@ class TestTeamInvitationAcceptanceView(LoginRequiredMixin, TemplateOkMixin):
 
 
 @pytest.mark.django_db
+class TestTeamMemberRoleView:
+    """Test manager role changes through the team member role endpoint."""
+
+    @pytest.fixture(autouse=True)
+    def create_team_and_member(self, user, django_user_model) -> None:
+        """Create a manager and a regular member of the same team."""
+        self.team = create_team(
+            user=user, name="Role change team", description="Role change flow"
+        )
+        self.member = django_user_model.objects.create_user(
+            username="role-change-member", agreed_to_tos=True
+        )
+        TeamMembership.objects.create(user=self.member, team=self.team)
+
+    def _get_url(self, membership: TeamMembership) -> str:
+        return reverse(
+            "team-member-role",
+            kwargs={"team_slug": self.team.slug, "membership_id": membership.pk},
+        )
+
+    def test_manager_can_promote_a_team_member(self, client, user) -> None:
+        """A manager can promote a member by submitting the desired role."""
+        membership = TeamMembership.objects.get(team=self.team, user=self.member)
+        client.force_login(user)
+
+        response = client.post(
+            self._get_url(membership), {"manager": "true"}, follow=True
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.redirect_chain == [
+            (
+                reverse("team-detail", kwargs={"slug": self.team.slug}),
+                HTTPStatus.FOUND,
+            )
+        ]
+        membership.refresh_from_db()
+        assert membership.manager
+        assertContains(response, "role-change-member is now a manager of this team.")
+        assertContains(response, "alert-success")
+
+    def test_repeating_a_role_change_keeps_the_requested_role(
+        self, client, user
+    ) -> None:
+        """Repeating a promotion request does not undo the promotion."""
+        membership = TeamMembership.objects.get(team=self.team, user=self.member)
+        client.force_login(user)
+
+        client.post(self._get_url(membership), {"manager": "true"})
+        response = client.post(
+            self._get_url(membership), {"manager": "true"}, follow=True
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        membership.refresh_from_db()
+        assert membership.manager
+        assertContains(response, "role-change-member is now a manager of this team.")
+
+    def test_last_manager_cannot_demote_themselves(self, client, user) -> None:
+        """A last manager remains a manager and sees the model's error."""
+        membership = TeamMembership.objects.get(team=self.team, user=user)
+        client.force_login(user)
+
+        response = client.post(
+            self._get_url(membership), {"manager": "false"}, follow=True
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        membership.refresh_from_db()
+        assert membership.manager
+        assertContains(response, "A team must retain at least one manager.")
+        assertContains(response, "alert-danger")
+
+    def test_regular_member_cannot_change_a_role(self, client) -> None:
+        """A regular member cannot submit role changes."""
+        membership = TeamMembership.objects.get(team=self.team, user=self.member)
+        client.force_login(self.member)
+
+        response = client.post(self._get_url(membership), {"manager": "true"})
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        membership.refresh_from_db()
+        assert not membership.manager
+
+    def test_outsider_cannot_change_a_role(self, client, django_user_model) -> None:
+        """A person outside the team receives a not-found response."""
+        outsider = django_user_model.objects.create_user(
+            username="role-change-outsider", agreed_to_tos=True
+        )
+        membership = TeamMembership.objects.get(team=self.team, user=self.member)
+        client.force_login(outsider)
+
+        response = client.post(self._get_url(membership), {"manager": "true"})
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        membership.refresh_from_db()
+        assert not membership.manager
+
+    def test_role_change_requires_a_valid_manager_value(self, client, user) -> None:
+        """Only explicit true or false role values are accepted."""
+        membership = TeamMembership.objects.get(team=self.team, user=self.member)
+        client.force_login(user)
+
+        response = client.post(self._get_url(membership), {"manager": "yes"})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        membership.refresh_from_db()
+        assert not membership.manager
+
+    def test_role_change_is_post_only(self, client, user) -> None:
+        """The role endpoint does not change roles through GET requests."""
+        membership = TeamMembership.objects.get(team=self.team, user=self.member)
+        client.force_login(user)
+
+        response = client.get(self._get_url(membership))
+
+        assert response.status_code == HTTPStatus.METHOD_NOT_ALLOWED
+        membership.refresh_from_db()
+        assert not membership.manager
+
+    def test_membership_from_another_team_is_not_found(
+        self, client, user, django_user_model
+    ) -> None:
+        """A manager cannot use their team's endpoint for another team's member."""
+        other_manager = django_user_model.objects.create_user(
+            username="other-team-manager", agreed_to_tos=True
+        )
+        other_team = create_team(
+            user=other_manager, name="Other team", description="Separate membership"
+        )
+        other_member = django_user_model.objects.create_user(
+            username="other-team-member", agreed_to_tos=True
+        )
+        membership = TeamMembership.objects.create(user=other_member, team=other_team)
+        client.force_login(user)
+
+        response = client.post(self._get_url(membership), {"manager": "true"})
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        membership.refresh_from_db()
+        assert not membership.manager
+
+    def test_role_change_requires_accepted_terms(self, client, user) -> None:
+        """A manager without accepted terms is redirected before changing roles."""
+        membership = TeamMembership.objects.get(team=self.team, user=self.member)
+        user.agreed_to_tos = False
+        user.save(update_fields=["agreed_to_tos"])
+        client.force_login(user)
+
+        response = client.post(self._get_url(membership), {"manager": "true"})
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("terms_acceptance")
+        membership.refresh_from_db()
+        assert not membership.manager
+
+
+@pytest.mark.django_db
+class TestTeamManagerRoleConfirmationView:
+    """Test the manager's self-demotion confirmation page."""
+
+    @pytest.fixture(autouse=True)
+    def create_team_for_view(self, user) -> None:
+        """Create a team managed by the default user."""
+        self.team = create_team(
+            user=user, name="Confirmation team", description="Confirm role change"
+        )
+
+    def _get_url(self) -> str:
+        return reverse(
+            "team-manager-demotion-confirmation",
+            kwargs={"team_slug": self.team.slug},
+        )
+
+    def test_manager_can_confirm_their_own_role_change(self, client, user) -> None:
+        """The page explains self-demotion and offers confirm and cancel actions."""
+        membership = TeamMembership.objects.get(team=self.team, user=user)
+        client.force_login(user)
+
+        response = client.get(self._get_url())
+
+        assert response.status_code == HTTPStatus.OK
+        assertContains(response, "<h1>Remove your manager role?</h1>", html=True)
+        role_url = reverse(
+            "team-member-role",
+            kwargs={
+                "team_slug": self.team.slug,
+                "membership_id": membership.pk,
+            },
+        )
+        assertContains(response, f'action="{role_url}"')
+        assertContains(response, 'name="manager" value="false"')
+        assertContains(response, 'name="csrfmiddlewaretoken"')
+        assertContains(
+            response,
+            f'href="{reverse("team-detail", kwargs={"slug": self.team.slug})}"',
+        )
+        assert membership.manager
+
+    def test_regular_member_cannot_open_the_confirmation_page(
+        self, client, django_user_model
+    ) -> None:
+        """A regular member cannot open the manager confirmation page."""
+        member = django_user_model.objects.create_user(
+            username="confirmation-member", agreed_to_tos=True
+        )
+        TeamMembership.objects.create(user=member, team=self.team)
+        client.force_login(member)
+
+        response = client.get(self._get_url())
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+
+    def test_superuser_without_team_membership_cannot_open_confirmation(
+        self, client, admin_user
+    ) -> None:
+        """A global superuser still needs to be a manager for this page."""
+        client.force_login(admin_user)
+
+        response = client.get(self._get_url())
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+
+    def test_manager_can_confirm_self_demoting_when_another_manager_remains(
+        self, client, user, django_user_model
+    ) -> None:
+        """Confirming self-demotion removes the role when another manager remains."""
+        other_manager = django_user_model.objects.create_user(
+            username="remaining-manager", agreed_to_tos=True
+        )
+        TeamMembership.objects.create(user=other_manager, team=self.team, manager=True)
+        membership = TeamMembership.objects.get(team=self.team, user=user)
+        client.force_login(user)
+
+        confirmation = client.get(self._get_url())
+        assert confirmation.status_code == HTTPStatus.OK
+        response = client.post(
+            reverse(
+                "team-member-role",
+                kwargs={
+                    "team_slug": self.team.slug,
+                    "membership_id": membership.pk,
+                },
+            ),
+            {"manager": "false"},
+            follow=True,
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        membership.refresh_from_db()
+        assert not membership.manager
+        assertContains(response, "You are no longer a manager of this team.")
+        assertContains(response, "alert-success")
+
+
+@pytest.mark.django_db
 class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
     """Test the team page shown to team members."""
 
@@ -387,9 +643,9 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
         headings = [
             heading.get_text(strip=True) for heading in roster.select("thead th")
         ]
-        assert headings == ["Name", "Role"]
+        assert headings == ["Name", "Role", "Actions"]
         rows = [
-            [cell.get_text(" ", strip=True) for cell in row.select("td")]
+            [cell.get_text(" ", strip=True) for cell in row.select("td")[:2]]
             for row in roster.select("tbody tr")
         ]
         assert rows == [
@@ -400,6 +656,114 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
         ]
         assert roster.select_one("tbody tr .badge.bg-primary") is not None
         assert roster.select_one("tbody tr .badge.bg-secondary") is not None
+
+    def test_only_managers_see_role_controls(
+        self, client, members, soup_factory
+    ) -> None:
+        """Managers can promote members; regular members see no actions."""
+        manager_soup = soup_factory(authenticated=True)
+        manager_roster = manager_soup.find("table")
+        assert manager_roster is not None
+        manager_headings = [
+            heading.get_text(strip=True)
+            for heading in manager_roster.select("thead th")
+        ]
+        assert manager_headings == ["Name", "Role", "Actions"]
+
+        member_row = next(
+            row
+            for row in manager_roster.select("tbody tr")
+            if members[0].username in row.get_text(" ", strip=True)
+        )
+        promote_form = member_row.find("form")
+        assert promote_form is not None
+        assert promote_form["action"] == reverse(
+            "team-member-role",
+            kwargs={
+                "team_slug": self.team.slug,
+                "membership_id": members[0].teams.get(team=self.team).pk,
+            },
+        )
+        assert promote_form.select_one('input[name="manager"][value="true"]')
+        csrf_input = promote_form.select_one('input[name="csrfmiddlewaretoken"]')
+        assert csrf_input is not None
+        assert csrf_input["value"]
+        promote_button = promote_form.find("button")
+        assert promote_button is not None
+        assert "Make manager" in promote_button.get_text(" ", strip=True)
+        assert members[0].username in promote_button.get_text(" ", strip=True)
+
+        client.force_login(members[0])
+        member_roster = soup_factory().find("table")
+        assert member_roster is not None
+        member_headings = [
+            heading.get_text(strip=True) for heading in member_roster.select("thead th")
+        ]
+        assert member_headings == ["Name", "Role"]
+
+    def test_only_manager_sees_disabled_role_removal_control(
+        self, soup_factory
+    ) -> None:
+        """A sole manager cannot remove their role and sees the reason."""
+        soup = soup_factory(authenticated=True)
+        roster = soup.find("table")
+        assert roster is not None
+        manager_row = next(
+            row
+            for row in roster.select("tbody tr")
+            if "test user" in row.get_text(" ", strip=True)
+        )
+        remove_button = manager_row.find("button")
+        assert remove_button is not None
+        assert remove_button.has_attr("disabled")
+        assert "Remove manager role" in remove_button.get_text(" ", strip=True)
+        assert (
+            "A team needs at least one manager. Make another member a manager first."
+            in manager_row.get_text(" ", strip=True)
+        )
+
+    def test_self_demoting_needs_confirmation_but_other_demotions_do_not(
+        self, members, soup_factory
+    ) -> None:
+        """Only the signed-in manager's own role change uses the confirmation page."""
+        other_manager_membership = TeamMembership.objects.get(
+            team=self.team, user=members[0]
+        )
+        other_manager_membership.manager = True
+        other_manager_membership.save()
+        soup = soup_factory(authenticated=True)
+        roster = soup.find("table")
+        assert roster is not None
+
+        self_row = next(
+            row
+            for row in roster.select("tbody tr")
+            if "test user" in row.get_text(" ", strip=True)
+        )
+        self_confirmation = self_row.find(
+            "a",
+            href=reverse(
+                "team-manager-demotion-confirmation",
+                kwargs={"team_slug": self.team.slug},
+            ),
+        )
+        assert self_confirmation is not None
+
+        other_manager_row = next(
+            row
+            for row in roster.select("tbody tr")
+            if members[0].username in row.get_text(" ", strip=True)
+        )
+        demote_form = other_manager_row.find("form")
+        assert demote_form is not None
+        assert demote_form.select_one('input[name="manager"][value="false"]')
+        assert demote_form["action"] == reverse(
+            "team-member-role",
+            kwargs={
+                "team_slug": self.team.slug,
+                "membership_id": other_manager_membership.pk,
+            },
+        )
 
     def test_team_wheel_shows_the_rounded_average_of_each_skill(
         self, user, members, competency, skill, skill_levels, soup_factory
