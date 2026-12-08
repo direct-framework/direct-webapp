@@ -167,6 +167,28 @@ class TeamMemberRoleView(TeamManagerRequiredMixin, View):
         return f"{name} is no longer a manager."
 
 
+class TeamStepDownView(TeamManagerRequiredMixin, TemplateView):
+    """Ask a manager to confirm before they remove their own manager role.
+
+    The page only displays. Its form posts to `TeamMemberRoleView`, so role
+    changes and their messages are handled in one place.
+    """
+
+    request: AuthenticatedHttpRequest
+    template_name = "main/team-step-down.html"
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """Add the team and the viewer's own manager membership."""
+        context = super().get_context_data(**kwargs)
+        context["team"] = self.team
+        # A superuser passes the permission check without being a manager of
+        # this team, so they have no manager role here to remove.
+        context["membership"] = get_object_or_404(
+            TeamMembership, team=self.team, user=self.request.user, manager=True
+        )
+        return context
+
+
 class TeamInvitationAcceptView(TermsAcceptedMixin, TemplateView):
     """Show and accept a signed invitation link for the signed-in user."""
 

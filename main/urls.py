@@ -89,6 +89,11 @@ urlpatterns = [
         name="team-member-role",
     ),
     path(
+        "teams/<slug:team_slug>/step-down/",
+        views.TeamStepDownView.as_view(),
+        name="team-step-down",
+    ),
+    path(
         "teams/<slug:team_slug>/invitations/<str:token>/",
         views.TeamInvitationAcceptView.as_view(),
         name="team-invitation-accept",

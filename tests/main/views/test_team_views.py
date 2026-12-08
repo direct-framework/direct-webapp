@@ -611,3 +611,72 @@ class TestTeamMemberRoleView(LoginRequiredMixin):
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == reverse("terms_acceptance")
         assert not self._is_manager(self.membership)
+
+
+@pytest.mark.django_db
+class TestTeamStepDownView(LoginRequiredMixin, BS4Mixin):
+    """Test the page confirming that a manager wants to remove their own role."""
+
+    @pytest.fixture(autouse=True)
+    def create_team_for_view(self, user) -> None:
+        """Create a team managed by the default user."""
+        self.team = create_team(
+            user=user, name="Research team", description="Step down tests"
+        )
+
+    def _get_url(self, **kwargs) -> str:
+        return reverse("team-step-down", kwargs={"team_slug": self.team.slug})
+
+    def test_confirming_posts_the_managers_own_demotion(self, user, auth_soup) -> None:
+        """The page explains the change and submits it to the role view."""
+        membership = TeamMembership.objects.get(team=self.team, user=user)
+
+        heading = auth_soup.find("h1")
+        confirm = auth_soup.find(
+            tag_with_text_filter("button", "Remove my manager role")
+        )
+        form = confirm.find_parent("form")
+        cancel_link = auth_soup.find(tag_with_text_filter("a", "Cancel"))
+
+        assert heading.get_text(strip=True) == (
+            "Remove your manager role in Research team?"
+        )
+        assert form["action"] == reverse(
+            "team-member-role",
+            kwargs={"team_slug": self.team.slug, "membership_id": membership.pk},
+        )
+        assert form["method"] == "post"
+        assert form.find("input", attrs={"name": "manager"})["value"] == "false"
+        assert cancel_link["href"] == reverse(
+            "team-detail", kwargs={"slug": self.team.slug}
+        )
+
+    def test_only_the_teams_managers_can_open_the_page(
+        self, client, admin_client, django_user_model
+    ) -> None:
+        """Nobody without a manager role in this team has one to remove."""
+        member = django_user_model.objects.create_user(
+            username="member", agreed_to_tos=True
+        )
+        TeamMembership.objects.create(user=member, team=self.team)
+        outsider = django_user_model.objects.create_user(
+            username="outsider", agreed_to_tos=True
+        )
+
+        for person in (member, outsider):
+            client.force_login(person)
+
+            assert client.get(self._get_url()).status_code == HTTPStatus.NOT_FOUND
+        # A superuser can manage any team, but is not a manager of this one.
+        assert admin_client.get(self._get_url()).status_code == HTTPStatus.NOT_FOUND
+
+    def test_user_must_accept_terms_before_opening_the_page(self, client, user) -> None:
+        """Terms acceptance gates the confirmation page."""
+        user.agreed_to_tos = False
+        user.save(update_fields=["agreed_to_tos"])
+        client.force_login(user)
+
+        response = client.get(self._get_url())
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("terms_acceptance")
