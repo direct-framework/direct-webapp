@@ -443,3 +443,171 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
         assert soup.find(tag_with_text_filter("p", message)) is not None
         assert soup.find(id="dataviz_team") is None
         assert soup.find(tag_with_text_filter("script", "const charts")) is None
+
+
+@pytest.mark.django_db
+class TestTeamMemberRoleView(LoginRequiredMixin):
+    """Test promoting and demoting team members from the team page."""
+
+    @pytest.fixture(autouse=True)
+    def create_team_for_view(self, user, django_user_model) -> None:
+        """Create a team managed by the default user, with one regular member."""
+        self.team = create_team(
+            user=user, name="Research team", description="Role change tests"
+        )
+        self.manager_membership = TeamMembership.objects.get(team=self.team, user=user)
+        self.member = django_user_model.objects.create_user(
+            username="member", first_name="Alice", last_name="Brown", agreed_to_tos=True
+        )
+        self.membership = TeamMembership.objects.create(
+            user=self.member, team=self.team
+        )
+
+    def _get_url(self, membership: TeamMembership | None = None, **kwargs) -> str:
+        return reverse(
+            "team-member-role",
+            kwargs={
+                "team_slug": self.team.slug,
+                "membership_id": (membership or self.membership).pk,
+            },
+        )
+
+    @staticmethod
+    def _is_manager(membership: TeamMembership) -> bool:
+        """Return the manager flag currently saved for a membership."""
+        return TeamMembership.objects.get(pk=membership.pk).manager
+
+    @staticmethod
+    def _messages(response) -> list[tuple[str, str]]:
+        """Return the level and text of each message shown on the page."""
+        return [
+            (message.level_tag, str(message))
+            for message in response.context["messages"]
+        ]
+
+    def test_manager_promotes_then_demotes_a_member(self, client_logged_in) -> None:
+        """A manager can give and take away another member's manager role."""
+        team_page = reverse("team-detail", kwargs={"slug": self.team.slug})
+
+        response = client_logged_in.post(
+            self._get_url(), {"manager": "true"}, follow=True
+        )
+
+        assert response.redirect_chain == [(team_page, HTTPStatus.FOUND)]
+        assert self._messages(response) == [
+            ("success", "Alice Brown is now a manager.")
+        ]
+        assertContains(response, "alert-success")
+        assert self._is_manager(self.membership)
+        assert self.member.has_perm("main.manage_team_members", self.team)
+
+        response = client_logged_in.post(
+            self._get_url(), {"manager": "false"}, follow=True
+        )
+
+        assert self._messages(response) == [
+            ("success", "Alice Brown is no longer a manager.")
+        ]
+        assert not self._is_manager(self.membership)
+        assert not self.member.has_perm("main.manage_team_members", self.team)
+
+    def test_asking_for_the_role_a_member_already_has_changes_nothing(
+        self, client_logged_in
+    ) -> None:
+        """A repeated or out-of-date request cannot switch a role back."""
+        response = client_logged_in.post(
+            self._get_url(), {"manager": "false"}, follow=True
+        )
+
+        assert self._messages(response) == [
+            ("success", "Alice Brown is no longer a manager.")
+        ]
+        assert not self._is_manager(self.membership)
+
+    def test_last_manager_cannot_be_demoted(self, client_logged_in) -> None:
+        """The team page explains why its only manager keeps the role."""
+        response = client_logged_in.post(
+            self._get_url(self.manager_membership), {"manager": "false"}, follow=True
+        )
+
+        assert self._messages(response) == [
+            ("error", "A team must retain at least one manager.")
+        ]
+        assertContains(response, "alert-danger")
+        assert self._is_manager(self.manager_membership)
+
+    def test_manager_removes_their_own_role_when_another_manager_remains(
+        self, client_logged_in
+    ) -> None:
+        """A manager who steps down stays in the team and is told what happened."""
+        self.membership.manager = True
+        self.membership.save()
+
+        response = client_logged_in.post(
+            self._get_url(self.manager_membership), {"manager": "false"}, follow=True
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert self._messages(response) == [
+            ("success", "You are no longer a manager of this team.")
+        ]
+        assert not self._is_manager(self.manager_membership)
+
+    def test_only_managers_can_change_roles(self, client, django_user_model) -> None:
+        """Regular members and people outside the team cannot tell the view exists."""
+        outsider = django_user_model.objects.create_user(
+            username="outsider", agreed_to_tos=True
+        )
+
+        for person in (self.member, outsider):
+            client.force_login(person)
+            response = client.post(self._get_url(), {"manager": "true"})
+
+            assert response.status_code == HTTPStatus.NOT_FOUND
+            assert b"404 - Page Not Found" in response.content
+        assert not self._is_manager(self.membership)
+
+    def test_membership_must_belong_to_the_team(
+        self, client_logged_in, django_user_model
+    ) -> None:
+        """A manager cannot change a role in a team they do not manage."""
+        other_manager = django_user_model.objects.create_user(username="other-manager")
+        other_team = create_team(
+            user=other_manager, name="Other team", description="Not managed by us"
+        )
+        other_membership = TeamMembership.objects.create(
+            user=self.member, team=other_team
+        )
+
+        response = client_logged_in.post(
+            self._get_url(other_membership), {"manager": "true"}
+        )
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert not self._is_manager(other_membership)
+
+    def test_request_must_be_a_post_naming_the_wanted_role(
+        self, client_logged_in
+    ) -> None:
+        """Reject requests that do not say which role the member should have."""
+        assert (
+            client_logged_in.get(self._get_url()).status_code
+            == HTTPStatus.METHOD_NOT_ALLOWED
+        )
+        for data in ({}, {"manager": "yes"}):
+            response = client_logged_in.post(self._get_url(), data)
+
+            assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert not self._is_manager(self.membership)
+
+    def test_user_must_accept_terms_before_changing_roles(self, client, user) -> None:
+        """Terms acceptance gates role changes."""
+        user.agreed_to_tos = False
+        user.save(update_fields=["agreed_to_tos"])
+        client.force_login(user)
+
+        response = client.post(self._get_url(), {"manager": "true"})
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("terms_acceptance")
+        assert not self._is_manager(self.membership)

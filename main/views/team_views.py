@@ -4,11 +4,12 @@ from http import HTTPStatus
 from json import dumps
 from typing import TYPE_CHECKING, Any, cast
 
+from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.generic import DetailView, FormView, TemplateView
+from django.views.generic import DetailView, FormView, TemplateView, View
 from guardian.mixins import PermissionRequiredMixin
 
 from ..forms import TeamCreateForm
@@ -17,6 +18,7 @@ from ..tables import TeamMembershipTable
 from ..team_services import (
     accept_invitation,
     aggregate_team_skill_profile,
+    change_member_role,
     generate_invitation_token,
     resolve_invitation_token,
 )
@@ -70,11 +72,13 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
         return context
 
 
-class TeamInvitationLinkView(TermsAcceptedMixin, PermissionRequiredMixin, TemplateView):
-    """Let team managers generate links to share outside the application."""
+class TeamManagerRequiredMixin(TermsAcceptedMixin, PermissionRequiredMixin):
+    """Restrict a view to people who can manage the team named in its URL.
 
-    request: AuthenticatedHttpRequest
-    template_name = "main/team_invitation_link.html"
+    Everyone else gets a 404, so the view does not reveal whether a team exists.
+    """
+
+    kwargs: dict[str, Any]
     login_url: str
     permission_required = "main.manage_team_members"
     accept_global_perms = False
@@ -85,6 +89,13 @@ class TeamInvitationLinkView(TermsAcceptedMixin, PermissionRequiredMixin, Templa
         """Return the team whose manager permission is required."""
         self.team = get_object_or_404(Team, slug=self.kwargs["team_slug"])
         return self.team
+
+
+class TeamInvitationLinkView(TeamManagerRequiredMixin, TemplateView):
+    """Let team managers generate links to share outside the application."""
+
+    request: AuthenticatedHttpRequest
+    template_name = "main/team_invitation_link.html"
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         """Add the managed team and any generated link to the template context."""
@@ -109,6 +120,51 @@ class TeamInvitationLinkView(TermsAcceptedMixin, PermissionRequiredMixin, Templa
         return self.render_to_response(
             self.get_context_data(invitation_url=invitation_url)
         )
+
+
+class TeamMemberRoleView(TeamManagerRequiredMixin, View):
+    """Let team managers make a member a manager or remove that role."""
+
+    request: AuthenticatedHttpRequest
+
+    def post(
+        self, request: HttpRequest, team_slug: str, membership_id: int
+    ) -> HttpResponse:
+        """Apply the requested role and report the outcome on the team page.
+
+        The form names the role it wants instead of asking to switch it, so a
+        repeated or out-of-date request cannot undo a change by accident.
+        """
+        membership = get_object_or_404(
+            self.team.members.select_related("user"), pk=membership_id
+        )
+        wanted_role = request.POST.get("manager")
+        if wanted_role not in {"true", "false"}:
+            return HttpResponseBadRequest()
+        is_manager = wanted_role == "true"
+        try:
+            change_member_role(
+                team=self.team,
+                actor=self.request.user,
+                member=membership.user,
+                is_manager=is_manager,
+            )
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+        else:
+            messages.success(
+                request, self._success_message(membership.user, is_manager)
+            )
+        return redirect("team-detail", slug=self.team.slug)
+
+    def _success_message(self, member: "UserType", is_manager: bool) -> str:
+        """Describe the change, speaking directly to someone who demoted themselves."""
+        name = member.get_full_name() or member.username
+        if is_manager:
+            return f"{name} is now a manager."
+        if member == self.request.user:
+            return "You are no longer a manager of this team."
+        return f"{name} is no longer a manager."
 
 
 class TeamInvitationAcceptView(TermsAcceptedMixin, TemplateView):
