@@ -144,6 +144,8 @@ class TeamMemberRoleView(TermsAcceptedMixin, PermissionRequiredMixin, View):
                 member=membership.user,
                 is_manager=is_manager,
             )
+        except TeamMembership.DoesNotExist as exc:
+            raise Http404 from exc
         except ValidationError as exc:
             messages.error(request, exc.messages[0])
         else:
