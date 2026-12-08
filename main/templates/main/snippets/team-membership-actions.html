@@ -1,0 +1,19 @@
+{% if record.manager and record.user_id == membership_table.sole_manager_id %}
+    <button type="button" class="btn btn-outline-secondary btn-sm" disabled>
+        <span class="visually-hidden">{{ record.user.get_full_name|default:record.user.username }}:</span>
+        Remove manager role
+    </button>
+    <p class="form-text mb-0">
+        A team needs at least one manager. Make another member a manager first.
+    </p>
+{% elif record.manager and record.user_id == membership_table.current_user_id %}
+    <a class="btn btn-outline-danger btn-sm"
+       href="{% url 'team-manager-demotion-confirmation' team_slug=membership_table.team_slug %}">
+        <span class="visually-hidden">{{ record.user.get_full_name|default:record.user.username }}:</span>
+        Remove manager role
+    </a>
+{% elif record.manager %}
+    {% include "main/snippets/team-membership-role-form.html" with manager_value="false" button_text="Remove manager role" button_style="btn-outline-danger" %}
+{% else %}
+    {% include "main/snippets/team-membership-role-form.html" with manager_value="true" button_text="Make manager" button_style="btn-outline-primary" %}
+{% endif %}
