@@ -56,10 +56,13 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         """Add the team, its roster, manager actions and aggregate skill profile."""
         context = super().get_context_data(**kwargs)
-        memberships = self.object.members.select_related("user")
-        context["membership_table"] = TeamMembershipTable(memberships)
-        context["can_manage_members"] = self.request.user.has_perm(
+        can_manage_members = self.request.user.has_perm(
             "main.manage_team_members", self.object
+        )
+        context["can_manage_members"] = can_manage_members
+        memberships = self.object.members.select_related("user")
+        context["membership_table"] = TeamMembershipTable(
+            memberships, request=self.request, can_manage=can_manage_members
         )
         aggregate = aggregate_team_skill_profile(team=self.object)
         context["has_aggregate"] = bool(aggregate)

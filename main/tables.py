@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING
 
 import django_tables2 as tables
 from django.db.models.query import QuerySet
+from django.http import HttpRequest
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.safestring import SafeString, mark_safe
@@ -158,22 +160,47 @@ class ToolLanguageMethodologyTable(tables.Table):
 class TeamMembershipTable(tables.Table):
     """Table class for a team's roster."""
 
-    name = tables.Column(accessor="user", verbose_name="Name", orderable=False)
+    # Names stay on one line when the Actions column needs room for its explanation.
+    name = tables.Column(
+        accessor="user",
+        verbose_name="Name",
+        orderable=False,
+        attrs={"td": {"class": "text-nowrap"}},
+    )
     role = tables.Column(accessor="manager", verbose_name="Role", orderable=False)
+    actions = tables.Column(verbose_name="Actions", orderable=False, empty_values=())
 
     class Meta:
         """Meta options for the TeamMembershipTable."""
 
         model = TeamMembership
-        fields = ("name", "role")
+        fields = ("name", "role", "actions")
 
-    def __init__(self, data: Iterable[TeamMembership]) -> None:
-        """Sort members by the same name shown in the table."""
+    def __init__(
+        self,
+        data: Iterable[TeamMembership],
+        *,
+        request: HttpRequest | None = None,
+        can_manage: bool = False,
+    ) -> None:
+        """Sort members by the name shown, and add role actions for managers.
+
+        Pass the viewer's request with `can_manage=True` to show the Actions
+        column. Everyone else sees only names and roles.
+        """
+        memberships = sorted(
+            data,
+            key=lambda membership: self._display_name(membership.user).casefold(),
+        )
+        self.has_one_manager = (
+            sum(membership.manager for membership in memberships) == 1
+        )
         super().__init__(
-            sorted(
-                data,
-                key=lambda membership: self._display_name(membership.user).casefold(),
-            )
+            memberships,
+            request=request,
+            exclude=() if can_manage else ("actions",),
+            # Keep names and badges level with the taller action buttons.
+            attrs={"class": "table align-middle"},
         )
 
     @staticmethod
@@ -189,3 +216,17 @@ class TeamMembershipTable(tables.Table):
         label = "Manager" if value else "Member"
         colour = "primary" if value else "secondary"
         return format_html('<span class="badge bg-{}">{}</span>', colour, label)
+
+    def render_actions(self, record: TeamMembership) -> SafeString:
+        """Show the role change the viewer can make for this member."""
+        return render_to_string(
+            "main/snippets/team-member-actions.html",
+            {
+                "membership": record,
+                "name": self._display_name(record.user),
+                # A team's only manager cannot be demoted, so the button is disabled.
+                "is_only_manager": record.manager and self.has_one_manager,
+                "is_viewer": record.user == self.request.user,
+            },
+            request=self.request,
+        )

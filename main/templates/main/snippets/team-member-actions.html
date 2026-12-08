@@ -1,0 +1,32 @@
+{% if not membership.manager %}
+    <form method="post"
+          action="{% url 'team-member-role' team_slug=membership.team.slug membership_id=membership.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="manager" value="true">
+        <button type="submit" class="btn btn-sm btn-outline-primary">
+            Make manager<span class="visually-hidden">: {{ name }}</span>
+        </button>
+    </form>
+{% elif is_only_manager %}
+    <button type="button" class="btn btn-sm btn-outline-secondary" disabled>
+        Remove manager role<span class="visually-hidden">: {{ name }}</span>
+    </button>
+    <p class="small text-body-secondary mt-1 mb-0">
+        A team needs at least one manager. Make another member a manager first.
+    </p>
+{% elif is_viewer %}
+    {# Removing your own role cannot be undone by you, so it goes through a confirmation page. #}
+    <a class="btn btn-sm btn-outline-secondary"
+       href="{% url 'team-step-down' team_slug=membership.team.slug %}">
+        Remove manager role<span class="visually-hidden">: {{ name }}</span>
+    </a>
+{% else %}
+    <form method="post"
+          action="{% url 'team-member-role' team_slug=membership.team.slug membership_id=membership.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="manager" value="false">
+        <button type="submit" class="btn btn-sm btn-outline-secondary">
+            Remove manager role<span class="visually-hidden">: {{ name }}</span>
+        </button>
+    </form>
+{% endif %}

@@ -5,6 +5,7 @@ from http import HTTPStatus
 from urllib import parse as parseUrl
 
 import pytest
+from bs4 import Tag
 from django.urls import reverse
 from pytest_django.asserts import assertContains
 
@@ -387,9 +388,9 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
         headings = [
             heading.get_text(strip=True) for heading in roster.select("thead th")
         ]
-        assert headings == ["Name", "Role"]
+        assert headings == ["Name", "Role", "Actions"]
         rows = [
-            [cell.get_text(" ", strip=True) for cell in row.select("td")]
+            [cell.get_text(" ", strip=True) for cell in row.select("td")[:2]]
             for row in roster.select("tbody tr")
         ]
         assert rows == [
@@ -400,6 +401,89 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
         ]
         assert roster.select_one("tbody tr .badge.bg-primary") is not None
         assert roster.select_one("tbody tr .badge.bg-secondary") is not None
+
+    @staticmethod
+    def _action_cells(soup) -> dict[str, Tag]:
+        """Return each roster row's Actions cell, keyed by the member's name."""
+        return {
+            row.select("td")[0].get_text(strip=True): row.select("td")[2]
+            for row in soup.select("table tbody tr")
+        }
+
+    def test_manager_gets_the_role_change_that_fits_each_member(
+        self, django_user_model, members, soup_factory
+    ) -> None:
+        """Managers can promote members, demote managers and step down themselves."""
+        other_manager = django_user_model.objects.create_user(
+            username="brown", first_name="Alice", last_name="Brown"
+        )
+        memberships = {
+            "Alice Brown": TeamMembership.objects.create(
+                user=other_manager, team=self.team, manager=True
+            ),
+            "member-0": TeamMembership.objects.get(team=self.team, user=members[0]),
+        }
+
+        cells = self._action_cells(soup_factory(authenticated=True))
+
+        for name, label, wanted_role in (
+            ("Alice Brown", "Remove manager role", "false"),
+            ("member-0", "Make manager", "true"),
+        ):
+            form = cells[name].find("form")
+            assert form is not None
+            wanted = form.find("input", attrs={"name": "manager"})
+            button = form.find("button")
+            assert wanted is not None
+            assert button is not None
+            assert form["method"] == "post"
+            assert form["action"] == reverse(
+                "team-member-role",
+                kwargs={
+                    "team_slug": self.team.slug,
+                    "membership_id": memberships[name].pk,
+                },
+            )
+            assert wanted["value"] == wanted_role
+            # The name is hidden on screen but tells screen readers which row it is.
+            assert button.get_text(strip=True) == f"{label}: {name}"
+            assert button.select_one(".visually-hidden") is not None
+        own_cell = cells["test user"]
+        step_down_link = own_cell.find("a")
+        assert step_down_link is not None
+        assert own_cell.find("form") is None
+        assert step_down_link["href"] == reverse(
+            "team-step-down", kwargs={"team_slug": self.team.slug}
+        )
+
+    def test_only_manager_is_told_why_they_cannot_remove_their_role(
+        self, members, auth_soup
+    ) -> None:
+        """A team's only manager gets a disabled button and an explanation."""
+        own_cell = self._action_cells(auth_soup)["test user"]
+
+        assert own_cell.select_one("button[disabled]") is not None
+        assert own_cell.find("form") is None
+        assert own_cell.find("a") is None
+        assert (
+            "A team needs at least one manager. Make another member a manager first."
+            in own_cell.get_text(" ", strip=True)
+        )
+
+    def test_regular_members_do_not_see_role_actions(
+        self, client, members, soup_factory
+    ) -> None:
+        """Regular members see the roster without any way to change roles."""
+        client.force_login(members[0])
+
+        roster = soup_factory().find("table")
+
+        assert [th.get_text(strip=True) for th in roster.select("thead th")] == [
+            "Name",
+            "Role",
+        ]
+        assert roster.find("form") is None
+        assert roster.find("button") is None
 
     def test_team_wheel_shows_the_rounded_average_of_each_skill(
         self, user, members, competency, skill, skill_levels, soup_factory
