@@ -10,6 +10,7 @@ from pytest_django.asserts import assertContains
 
 from main.models import SkillProfile, TeamMembership, User
 from main.team_services import create_team, generate_invitation_token
+from main.views import team_views
 
 from .view_utils import (
     BS4Mixin,
@@ -416,6 +417,27 @@ class TestTeamMemberRoleView:
         membership.refresh_from_db()
         assert not membership.manager
 
+    def test_member_leaving_before_role_update_returns_not_found(
+        self, client, user, monkeypatch
+    ) -> None:
+        """Return 404 if a member leaves after lookup but before the role update."""
+        membership = TeamMembership.objects.get(team=self.team, user=self.member)
+        client.force_login(user)
+        change_role = team_views.change_member_role
+
+        def member_leaves_before_role_change(**kwargs):
+            TeamMembership.objects.get(pk=membership.pk).delete()
+            return change_role(**kwargs)
+
+        monkeypatch.setattr(
+            team_views, "change_member_role", member_leaves_before_role_change
+        )
+
+        response = client.post(self._get_url(membership), {"manager": "true"})
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert not TeamMembership.objects.filter(pk=membership.pk).exists()
+
     def test_role_change_requires_accepted_terms(self, client, user) -> None:
         """A manager without accepted terms is redirected before changing roles."""
         membership = TeamMembership.objects.get(team=self.team, user=self.member)
@@ -764,6 +786,37 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
                 "membership_id": other_manager_membership.pk,
             },
         )
+
+    def test_manager_can_demote_another_manager_from_the_roster(
+        self, client, user, members, soup_factory
+    ) -> None:
+        """A manager can submit the demotion form from another manager's row."""
+        membership = TeamMembership.objects.get(team=self.team, user=members[0])
+        membership.manager = True
+        membership.save()
+        client.force_login(user)
+
+        soup = soup_factory(authenticated=True)
+        role_url = reverse(
+            "team-member-role",
+            kwargs={"team_slug": self.team.slug, "membership_id": membership.pk},
+        )
+        form = soup.find("form", action=role_url)
+        assert form is not None
+        assert form.find("input", attrs={"name": "manager"})["value"] == "false"
+
+        response = client.post(role_url, {"manager": "false"}, follow=True)
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.redirect_chain == [
+            (
+                reverse("team-detail", kwargs={"slug": self.team.slug}),
+                HTTPStatus.FOUND,
+            )
+        ]
+        assertContains(response, "member-0 is no longer a manager of this team.")
+        membership.refresh_from_db()
+        assert not membership.manager
 
     def test_team_wheel_shows_the_rounded_average_of_each_skill(
         self, user, members, competency, skill, skill_levels, soup_factory
