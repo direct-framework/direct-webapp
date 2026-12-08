@@ -81,6 +81,21 @@ can see it; anyone else gets a 404, so the page does not reveal whether a team
 exists. The address uses the slug, which stays the same when a team is renamed.
 Managers also see an **Invite members** link to the invitation link page.
 
+Managers see an **Actions** column in the roster, with **Make manager** on a
+regular member's row and **Remove manager role** on a manager's row. Both post
+to `TeamMemberRoleView`, which calls `change_member_role()` and returns to the
+team page with a message saying what happened. The form names the role it wants
+instead of asking to switch it, so a repeated or out-of-date request cannot undo
+a change by accident. Regular members do not see the column, and anyone who
+cannot manage the team gets a 404 from the view.
+
+Two rows behave differently. A manager's own row links to a confirmation page
+(`TeamStepDownView`) first, because they cannot undo removing their own role;
+another manager has to restore it. The row of a team's only manager has a
+disabled button and an explanation, because a team must keep at least one
+manager. If that request is sent anyway, the model refuses it and the team page
+shows the refusal.
+
 The team competency wheel is drawn by `aggregate_team_skill_profile()` in
 `main/team_services.py`. It averages each skill over the current members who
 have assessed it, counting a selected level 0 and ignoring unassessed members.

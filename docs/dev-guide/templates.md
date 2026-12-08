@@ -10,7 +10,8 @@ Templates live in `main/templates/`. Choose the existing base for the page type:
 
 - `main/base.html` supplies the shared HTML shell and global includes.
 - `main/base.page.html` supplies standard content-page layout and breadcrumbs.
-- `main/base.account.html` supplies the account layout.
+- `main/base.account.html` supplies the account layout. It displays any Django
+  messages above the page content, using `main/snippets/messages.html`.
 - `main/base.auth.html` supplies the authentication layout.
 
 Match the relevant base's blocks instead of copying the page shell. Reuse
