@@ -1,0 +1,22 @@
+{% extends "main/base.account.html" %}
+{% block title %}
+    Remove your manager role
+{% endblock title %}
+{% block content %}
+    <h1>Remove your manager role?</h1>
+    <p>
+        You will remain a member of {{ team.name }}, but you will no longer be able to manage this team.
+    </p>
+    <p>
+        A team needs at least one manager. You cannot remove your role while you are the only manager.
+    </p>
+    <form method="post"
+          action="{% url 'team-member-role' team_slug=team.slug membership_id=membership.pk %}"
+          class="d-flex flex-wrap gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="manager" value="false">
+        <button type="submit" class="btn btn-danger">Remove manager role</button>
+        <a class="btn btn-outline-secondary"
+           href="{% url 'team-detail' slug=team.slug %}">Cancel</a>
+    </form>
+{% endblock content %}

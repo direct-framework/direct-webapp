@@ -79,7 +79,13 @@ members and promoting them to manager are separate from team creation.
 team's Guardian `view_team` object permission, so only members (and superusers)
 can see it; anyone else gets a 404, so the page does not reveal whether a team
 exists. The address uses the slug, which stays the same when a team is renamed.
-Managers also see an **Invite members** link to the invitation link page.
+Managers also see an **Invite members** link to the invitation link page and an
+**Actions** column in the roster. They can promote members and demote other
+managers from that column. Removing their own manager role requires confirmation.
+The role-removal control is disabled for a team's sole manager, with a message
+explaining that another member must become a manager first. Role changes use the
+membership-based service, which keeps the rule that every team has at least one
+manager.
 
 The team competency wheel is drawn by `aggregate_team_skill_profile()` in
 `main/team_services.py`. It averages each skill over the current members who
