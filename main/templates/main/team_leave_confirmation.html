@@ -1,0 +1,32 @@
+{% extends "main/base.account.html" %}
+{% block title %}
+    Leave {{ team.name }}
+{% endblock title %}
+{% block content %}
+    <h1>Leave {{ team.name }}?</h1>
+    {% if is_last_manager %}
+        <p>You are the only manager of this team. A team needs at least one manager, so you cannot leave yet.</p>
+        <p>
+            Make another member a manager, then leave. If you are the only member, invite someone first.
+        </p>
+        <p>
+            Alternatively, ask a site administrator to delete the team. This removes the team for every member.
+        </p>
+        <a class="btn btn-outline-secondary"
+           href="{% url 'team-detail' slug=team.slug %}">Back to team</a>
+    {% else %}
+        <p>
+            You will no longer be able to see this team or its competency wheel. Other team members will no longer be able to see your skill profile through this team.
+        </p>
+        <p>Your skill profile and assessments will not be deleted.</p>
+        {% if is_manager %}<p>Invitation links you created may stop working.</p>{% endif %}
+        <form method="post"
+              action="{% url 'team-leave' team_slug=team.slug %}"
+              class="d-flex flex-wrap gap-2">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">Leave team</button>
+            <a class="btn btn-outline-secondary"
+               href="{% url 'team-detail' slug=team.slug %}">Cancel</a>
+        </form>
+    {% endif %}
+{% endblock content %}
