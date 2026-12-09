@@ -141,12 +141,7 @@ class TeamLeaveView(TermsAcceptedMixin, TemplateView):
         membership = self._get_membership()
         context["team"] = membership.team
         context["is_manager"] = membership.manager
-        context["is_last_manager"] = (
-            membership.manager
-            and not TeamMembership.objects.filter(team=membership.team, manager=True)
-            .exclude(pk=membership.pk)
-            .exists()
-        )
+        context["is_last_manager"] = membership.is_last_manager()
         return context
 
     def post(self, request: AuthenticatedHttpRequest, team_slug: str) -> HttpResponse:
