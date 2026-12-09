@@ -805,6 +805,22 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
         )
         assert member_soup.find(invite_link) is None
 
+    def test_members_see_a_leave_team_link_but_other_superusers_do_not(
+        self, client, members, admin_user, soup_factory
+    ) -> None:
+        """Every member can reach the leave page; superusers outside the team cannot."""
+        leave_link = tag_with_text_filter("a", "Leave team")
+        leave_url = reverse("team-leave", kwargs={"team_slug": self.team.slug})
+
+        client.force_login(members[0])
+        member_link = soup_factory().find(leave_link)
+        client.force_login(admin_user)
+        superuser_link = soup_factory().find(leave_link)
+
+        assert member_link is not None
+        assert member_link["href"] == leave_url
+        assert superuser_link is None
+
     def test_lists_team_members_with_their_role_by_name(
         self, django_user_model, soup_factory
     ) -> None:
