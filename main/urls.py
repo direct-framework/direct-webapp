@@ -94,6 +94,11 @@ urlpatterns = [
         name="team-manager-demotion-confirmation",
     ),
     path(
+        "teams/<slug:team_slug>/leave/",
+        views.TeamLeaveView.as_view(),
+        name="team-leave",
+    ),
+    path(
         "teams/<slug:team_slug>/invitations/<str:token>/",
         views.TeamInvitationAcceptView.as_view(),
         name="team-invitation-accept",
