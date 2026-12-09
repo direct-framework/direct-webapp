@@ -1,0 +1,19 @@
+{% extends "main/base.account.html" %}
+{% block title %}
+    Remove {{ membership.user.get_full_name|default:membership.user.username }} from {{ team.name }}
+{% endblock title %}
+{% block content %}
+    <h1>Remove {{ membership.user.get_full_name|default:membership.user.username }} from {{ team.name }}?</h1>
+    <p>
+        They will no longer be able to see this team or its competency wheel. Other team members will no longer be able to see their skill profile through this team.
+    </p>
+    <p>Their skill profile and assessments will not be deleted.</p>
+    <form method="post"
+          action="{% url 'team-member-remove' team_slug=team.slug membership_id=membership.pk %}"
+          class="d-flex flex-wrap gap-2">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger">Remove from team</button>
+        <a class="btn btn-outline-secondary"
+           href="{% url 'team-detail' slug=team.slug %}">Cancel</a>
+    </form>
+{% endblock content %}
