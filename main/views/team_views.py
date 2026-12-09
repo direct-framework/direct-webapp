@@ -56,7 +56,7 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
     return_404 = True
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        """Add the team, its roster, manager actions and aggregate skill profile."""
+        """Add the team, its roster, member actions and aggregate skill profile."""
         context = super().get_context_data(**kwargs)
         memberships = list(self.object.members.select_related("user"))
         manager_ids = [
@@ -73,6 +73,9 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
             can_manage_members=can_manage_members,
         )
         context["can_manage_members"] = can_manage_members
+        context["is_member"] = any(
+            membership.user_id == self.request.user.pk for membership in memberships
+        )
         aggregate = aggregate_team_skill_profile(team=self.object)
         context["has_aggregate"] = bool(aggregate)
         context["chart_data"] = dumps(

@@ -29,4 +29,10 @@
             <p>No team members have assessed their skills yet.</p>
         {% endif %}
     </section>
+    {% if is_member %}
+        <section class="mt-5">
+            <a class="btn btn-danger"
+               href="{% url 'team-leave' team_slug=team.slug %}">Leave team</a>
+        </section>
+    {% endif %}
 {% endblock content %}
