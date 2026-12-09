@@ -643,8 +643,8 @@ class TestTeamLeaveView(LoginRequiredMixin):
         assertContains(response, "invite someone first")
         assertContains(
             response,
-            "ask a site administrator to delete the team. "
-            "This removes the team for every member.",
+            "To remove the team for every member, go back to the team page "
+            "and choose Delete team.",
         )
         assertNotContains(response, f'action="{self._get_url()}"')
         assertContains(
