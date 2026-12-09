@@ -3,6 +3,7 @@
     My Teams
 {% endblock title %}
 {% block content %}
+    {% include "main/snippets/messages.html" %}
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <h1 class="mb-0">My Teams</h1>
         <a class="btn btn-primary" href="{% url 'team-create' %}">Create team</a>

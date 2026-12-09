@@ -87,6 +87,17 @@ explaining that another member must become a manager first. Role changes use the
 membership-based service, which keeps the rule that every team has at least one
 manager.
 
+Every member sees a **Leave team** button at the bottom of the team page. It
+opens a confirmation page at `/teams/<slug>/leave/`, which explains that leaving
+ends the team's access to their skill profile but does not delete it, and warns
+managers that invitation links they created may stop working. Confirming calls
+`leave_team()` and returns the person to **My Teams**. The leave page checks
+membership rather than the `view_team` permission, so superusers who can see a
+team without belonging to it get a 404. The only manager cannot leave: the page
+explains how to hand over management, or to ask a site administrator to delete
+the team, and a submitted leave is rejected again on the server with an error on
+the team page.
+
 The team competency wheel is drawn by `aggregate_team_skill_profile()` in
 `main/team_services.py`. It averages each skill over the current members who
 have assessed it, counting a selected level 0 and ignoring unassessed members.

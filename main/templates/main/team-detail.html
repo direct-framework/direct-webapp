@@ -4,18 +4,7 @@
     {{ team.name }}
 {% endblock title %}
 {% block content %}
-    {% if messages %}
-        {% for message in messages %}
-            <div class="alert {% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} alert-dismissible fade show"
-                 role="alert">
-                {{ message }}
-                <button type="button"
-                        class="btn-close"
-                        data-bs-dismiss="alert"
-                        aria-label="Close"></button>
-            </div>
-        {% endfor %}
-    {% endif %}
+    {% include "main/snippets/messages.html" %}
     <h1>{{ team.name }}</h1>
     <p class="lead">{{ team.description }}</p>
     <section>
@@ -40,4 +29,10 @@
             <p>No team members have assessed their skills yet.</p>
         {% endif %}
     </section>
+    {% if is_member %}
+        <section class="mt-5">
+            <a class="btn btn-danger"
+               href="{% url 'team-leave' team_slug=team.slug %}">Leave team</a>
+        </section>
+    {% endif %}
 {% endblock content %}
