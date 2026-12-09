@@ -45,8 +45,9 @@ its tests before extending that behavior.
 
 ## Team membership lifecycle
 
-Use the functions in `main/team_services.py` to create teams, generate and accept
-team-wide invitation links, change member roles, remove members, and leave teams.
+Use the functions in `main/team_services.py` to create and delete teams, generate
+and accept team-wide invitation links, change member roles, remove members, and
+leave teams.
 Team creation and its first manager membership are saved atomically. Invitation
 links expire after 24 hours, store no invitation record, and may be used by multiple
 people. A link identifies its team by ID and includes the team's slug in its URL;
@@ -94,9 +95,20 @@ managers that invitation links they created may stop working. Confirming calls
 `leave_team()` and returns the person to **My Teams**. The leave page checks
 membership rather than the `view_team` permission, so superusers who can see a
 team without belonging to it get a 404. The only manager cannot leave: the page
-explains how to hand over management, or to ask a site administrator to delete
-the team, and a submitted leave is rejected again on the server with an error on
-the team page.
+explains how to hand over management or go back to the team page to delete the
+team. If the only manager submits a leave request, the server rejects it and
+shows an error on the team page.
+
+Any current manager with the team's Guardian `delete_team` object permission
+sees **Delete team** at the bottom of the team page. It opens a confirmation
+page at `/teams/<slug>/delete/`. Signed-in users who have accepted the terms but
+are not authorised get a 404 on both GET and POST. Only a confirmed POST calls
+`delete_team()`. The form includes the team ID, so a form for a deleted team
+cannot delete a replacement at the same address. The service locks the team and
+checks the manager membership again before deleting. Deletion removes the
+team, its memberships, and its individual and group object permissions.
+Existing invitation links stop working, but personal profiles and skill
+assessments remain. The manager returns to **My Teams** with a success message.
 
 The team competency wheel is drawn by `aggregate_team_skill_profile()` in
 `main/team_services.py`. It averages each skill over the current members who
