@@ -65,6 +65,17 @@ def create_team(*, user: User, name: str, description: str) -> Team:
     return team
 
 
+@transaction.atomic
+def delete_team(*, team: Team, actor: User) -> None:
+    """Permanently delete a team when requested by a current manager."""
+    current_team = Team.objects.select_for_update().get(pk=team.pk)
+    if not TeamMembership.objects.filter(
+        team=current_team, user=actor, manager=True
+    ).exists():
+        raise ValidationError("Only a team manager can delete the team.")
+    current_team.delete()
+
+
 def aggregate_team_skill_profile(*, team: Team) -> list[dict[str, str | int]]:
     """Return each assessed skill's average level across the current team.
 

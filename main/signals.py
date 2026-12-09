@@ -7,7 +7,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
-from guardian.models import UserObjectPermission
+from guardian.models import GroupObjectPermission, UserObjectPermission
 from guardian.shortcuts import assign_perm, remove_perm
 
 from .models import Profile, Team, TeamMembership, User
@@ -79,6 +79,9 @@ def team_deleted(sender: type[Team], instance: Team, **kwargs: Any) -> None:
     """Remove generic Guardian permissions before the team is deleted."""
     content_type = ContentType.objects.get_for_model(instance)
     UserObjectPermission.objects.filter(
+        content_type=content_type, object_pk=str(instance.pk)
+    ).delete()
+    GroupObjectPermission.objects.filter(
         content_type=content_type, object_pk=str(instance.pk)
     ).delete()
 

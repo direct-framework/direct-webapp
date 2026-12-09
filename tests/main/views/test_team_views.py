@@ -6,9 +6,10 @@ from urllib import parse as parseUrl
 
 import pytest
 from django.urls import reverse
-from pytest_django.asserts import assertContains, assertNotContains
+from guardian.shortcuts import assign_perm, remove_perm
+from pytest_django.asserts import assertContains, assertNotContains, assertTemplateUsed
 
-from main.models import SkillProfile, TeamMembership, User
+from main.models import SkillProfile, Team, TeamMembership, User
 from main.team_services import create_team, generate_invitation_token
 from main.views import team_views
 
@@ -642,8 +643,8 @@ class TestTeamLeaveView(LoginRequiredMixin):
         assertContains(response, "invite someone first")
         assertContains(
             response,
-            "ask a site administrator to delete the team. "
-            "This removes the team for every member.",
+            "To remove the team for every member, go back to the team page "
+            "and choose Delete team.",
         )
         assertNotContains(response, f'action="{self._get_url()}"')
         assertContains(
@@ -710,6 +711,130 @@ class TestTeamLeaveView(LoginRequiredMixin):
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == reverse("terms_acceptance")
         assert TeamMembership.objects.filter(team=self.team, user=member).exists()
+
+
+@pytest.mark.django_db
+class TestTeamDeleteView(LoginRequiredMixin, BS4Mixin):
+    """Test the team deletion confirmation and its access rules."""
+
+    @pytest.fixture(autouse=True)
+    def create_team_for_view(self, user) -> None:
+        """Create a team managed by the default user."""
+        self.team = create_team(
+            user=user, name="Disbanding team", description="Team deletion tests"
+        )
+
+    def _get_url(self, **kwargs) -> str:
+        return reverse("team-delete", kwargs={"team_slug": self.team.slug})
+
+    def test_manager_can_confirm_deletion_with_other_managers(
+        self, client, auth_soup, django_user_model
+    ) -> None:
+        """Opening the page leaves the team intact; confirming deletes it."""
+        other_manager = django_user_model.objects.create_user(username="other-manager")
+        TeamMembership.objects.create(user=other_manager, team=self.team, manager=True)
+        heading = auth_soup.find(tag_with_text_filter("h1", "Delete Disbanding team?"))
+        form = auth_soup.find("form", action=self._get_url(), method="post")
+        cancel = auth_soup.find(tag_with_text_filter("a", "Cancel"))
+
+        assert heading is not None
+        assert "This cannot be undone." in auth_soup.get_text(" ", strip=True)
+        assert form is not None
+        assert form.find(tag_with_text_filter("button", "Delete team")) is not None
+        assert form.select_one('input[name="csrfmiddlewaretoken"]') is not None
+        assert cancel is not None
+        team_url = reverse("team-detail", kwargs={"slug": self.team.slug})
+        assert cancel["href"] == team_url
+        assert client.get(team_url).status_code == HTTPStatus.OK
+
+        team_id = form.select_one('input[type="hidden"][name="team_id"]')
+        assert team_id is not None
+        response = client.post(
+            self._get_url(), {"team_id": team_id["value"]}, follow=True
+        )
+
+        assert response.redirect_chain == [(reverse("my_teams"), HTTPStatus.FOUND)]
+        assertContains(response, "You deleted Disbanding team.")
+        assertContains(response, "alert-success")
+        assertNotContains(response, f'href="{team_url}"')
+        assert not Team.objects.filter(pk=self.team.pk).exists()
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    @pytest.mark.parametrize(
+        "role",
+        [
+            "member",
+            "member-with-permission",
+            "outsider",
+            "superuser",
+            "manager-without-permission",
+        ],
+    )
+    def test_both_manager_membership_and_delete_permission_are_required(
+        self, client, user, django_user_model, admin_user, role, method
+    ) -> None:
+        """Both requests hide the action from people missing either requirement."""
+        if role == "manager-without-permission":
+            person = user
+            remove_perm("main.delete_team", person, self.team)
+        elif role == "superuser":
+            person = admin_user
+        else:
+            person = django_user_model.objects.create_user(
+                username=role, agreed_to_tos=True
+            )
+            if role != "outsider":
+                TeamMembership.objects.create(user=person, team=self.team)
+            if role == "member-with-permission":
+                assign_perm("main.delete_team", person, self.team)
+        client.force_login(person)
+
+        response = getattr(client, method)(self._get_url(), {"team_id": self.team.pk})
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert Team.objects.filter(pk=self.team.pk).exists()
+
+    def test_old_confirmation_cannot_delete_replacement_team(
+        self, client, user, auth_soup
+    ) -> None:
+        """A new team at the same address needs its own confirmation."""
+        form = auth_soup.find("form", action=self._get_url(), method="post")
+        assert form is not None
+        team_id = form.select_one('input[name="team_id"]')
+        assert team_id is not None
+        confirmation = {"team_id": team_id["value"]}
+        response = client.post(self._get_url(), confirmation)
+        assert response.status_code == HTTPStatus.FOUND
+
+        replacement = create_team(
+            user=user, name=self.team.name, description="A replacement team"
+        )
+        assert replacement.slug == self.team.slug
+        response = client.post(self._get_url(), confirmation)
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert Team.objects.filter(pk=replacement.pk).exists()
+
+    def test_old_invitation_is_invalid_after_deletion(
+        self, client_logged_in, user, django_user_model
+    ) -> None:
+        """An invitation stops working when its manager deletes the team."""
+        invitee = django_user_model.objects.create_user(
+            username="invitee", agreed_to_tos=True
+        )
+        token = generate_invitation_token(team=self.team, invited_by=user)
+        invitation_url = reverse(
+            "team-invitation-accept",
+            kwargs={"team_slug": self.team.slug, "token": token},
+        )
+        response = client_logged_in.post(self._get_url(), {"team_id": self.team.pk})
+        assert response.status_code == HTTPStatus.FOUND
+
+        client_logged_in.force_login(invitee)
+        for request in (client_logged_in.get, client_logged_in.post):
+            response = request(invitation_url)
+            assert response.status_code == HTTPStatus.BAD_REQUEST
+            assertTemplateUsed(response, "main/team_invitation_invalid.html")
 
 
 @pytest.mark.django_db
@@ -820,6 +945,25 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
         assert member_link is not None
         assert member_link["href"] == leave_url
         assert superuser_link is None
+
+    def test_only_managers_with_permission_see_the_delete_team_link(
+        self, client, user, members, admin_user, soup_factory
+    ) -> None:
+        """The page offers team deletion only to managers who can use it."""
+        delete_link = tag_with_text_filter("a", "Delete team")
+        manager_link = soup_factory(authenticated=True).find(delete_link)
+
+        assert manager_link is not None
+        assert manager_link["href"] == reverse(
+            "team-delete", kwargs={"team_slug": self.team.slug}
+        )
+        assert "btn-danger" in manager_link["class"]
+
+        remove_perm("main.delete_team", user, self.team)
+        assert soup_factory().find(delete_link) is None
+        for person in (members[0], admin_user):
+            client.force_login(person)
+            assert soup_factory().find(delete_link) is None
 
     def test_lists_team_members_with_their_role_by_name(
         self, django_user_model, soup_factory
