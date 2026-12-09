@@ -31,7 +31,8 @@
         "code",
         "test",
         "maintenance",
-        "projectManagement"
+        "projectManagement",
+        "infra"
       ]
     },
     {
