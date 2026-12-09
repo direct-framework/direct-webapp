@@ -1,0 +1,20 @@
+{% extends "main/base.account.html" %}
+{% load l10n %}
+{% block title %}
+    Delete {{ team.name }}
+{% endblock title %}
+{% block content %}
+    <h1>Delete {{ team.name }}?</h1>
+    <p>This cannot be undone.</p>
+    <p>All members will lose access to this team and its competency wheel. Invitation links will stop working.</p>
+    <p>Members will keep their personal profiles and skill assessments.</p>
+    <form method="post"
+          action="{% url 'team-delete' team_slug=team.slug %}"
+          class="d-flex flex-wrap gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="team_id" value="{{ team.pk|unlocalize }}">
+        <button type="submit" class="btn btn-danger">Delete team</button>
+        <a class="btn btn-outline-secondary"
+           href="{% url 'team-detail' slug=team.slug %}">Cancel</a>
+    </form>
+{% endblock content %}

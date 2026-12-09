@@ -99,6 +99,11 @@ urlpatterns = [
         name="team-leave",
     ),
     path(
+        "teams/<slug:team_slug>/delete/",
+        views.TeamDeleteView.as_view(),
+        name="team-delete",
+    ),
+    path(
         "teams/<slug:team_slug>/invitations/<str:token>/",
         views.TeamInvitationAcceptView.as_view(),
         name="team-invitation-accept",
