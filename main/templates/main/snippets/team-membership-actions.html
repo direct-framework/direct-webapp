@@ -26,3 +26,10 @@
         </button>
     </form>
 {% endif %}
+{% if can_remove_members and record.user_id != membership_table.current_user_id %}
+    <a class="btn btn-outline-danger btn-sm"
+       href="{% url 'team-member-remove' team_slug=membership_table.team_slug membership_id=record.pk %}">
+        <span class="visually-hidden">{{ record.user.get_full_name|default:record.user.username }}:</span>
+        Remove from team
+    </a>
+{% endif %}

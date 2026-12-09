@@ -89,6 +89,11 @@ urlpatterns = [
         name="team-member-role",
     ),
     path(
+        "teams/<slug:team_slug>/members/<int:membership_id>/remove/",
+        views.TeamMemberRemovalView.as_view(),
+        name="team-member-remove",
+    ),
+    path(
         "teams/<slug:team_slug>/members/confirm-manager-role-removal/",
         views.TeamManagerRoleConfirmationView.as_view(),
         name="team-manager-demotion-confirmation",
