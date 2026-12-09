@@ -34,8 +34,8 @@ known_violations = pytest.mark.xfail(
 EXCLUDED_URL_NAMES = {
     # Non-HTML responses or POST-only endpoints.
     "logout",
-    "framework_json",
-    "framework_csv",
+    "framework-model-export",
+    "framework-core-export",
     "download-csv-data-link",
     "download-json-data-link",
     # Redirects to self_assess or skills_profile.
