@@ -30,9 +30,13 @@
         {% endif %}
     </section>
     {% if is_member %}
-        <section class="mt-5">
+        <section class="mt-5 d-flex flex-wrap gap-2">
             <a class="btn btn-danger"
                href="{% url 'team-leave' team_slug=team.slug %}">Leave team</a>
+            {% if can_delete_team %}
+                <a class="btn btn-danger"
+                   href="{% url 'team-delete' team_slug=team.slug %}">Delete team</a>
+            {% endif %}
         </section>
     {% endif %}
 {% endblock content %}
