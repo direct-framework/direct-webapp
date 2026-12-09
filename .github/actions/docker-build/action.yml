@@ -26,6 +26,8 @@ runs:
       uses: docker/metadata-action@v5
       with:
         images: ghcr.io/${{ github.repository }}
+        # Don't move the `latest` tag (which is what gets deployed) for pre-releases
+        flavor: latest=${{ github.event.release.prerelease && 'false' || 'auto' }}
 
     - name: Build and push Docker image for the web app
       uses: docker/build-push-action@v6

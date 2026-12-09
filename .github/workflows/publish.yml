@@ -21,3 +21,11 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           publish: true
+
+      - name: Deploy to Azure Web App
+        if: ${{ !github.event.release.prerelease }}
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: direct
+          publish-profile: ${{ secrets.azureWebAppPublishProfile }}
+          images: ghcr.io/${{ github.repository }}:latest
