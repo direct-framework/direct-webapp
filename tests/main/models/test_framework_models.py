@@ -2,7 +2,7 @@
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 from main.models import (
     Competency,
@@ -10,6 +10,8 @@ from main.models import (
     LearningResource,
     NamedModel,
     Provider,
+    Role,
+    RoleTitle,
     Skill,
     SkillLevel,
     SluggedModel,
@@ -85,6 +87,183 @@ def test_competency_model(
     assert competency.description == "A competency"
     assert competency.slug == "competency"
     assert competency.competency_domain == competency_domain
+
+
+@pytest.mark.django_db
+def test_role_save_adds_current_name_as_title(
+    competency_domain: CompetencyDomain,
+) -> None:
+    """A newly saved Role has a title matching its current name."""
+    role = Role.objects.create(
+        name="Research Software Engineer",
+        primary_competency_domain=competency_domain,
+    )
+
+    assert list(role.alternative_names.values_list("name", flat=True)) == [
+        "Research Software Engineer"
+    ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "operation", ["remove", "clear", "reverse_remove", "reverse_clear"]
+)
+def test_canonical_title_cannot_be_unlinked(
+    competency_domain: CompetencyDomain, operation: str
+) -> None:
+    """The current Role name remains linked through either side of the relation."""
+    role = Role.objects.create(
+        name="Researcher", primary_competency_domain=competency_domain
+    )
+    title = role.alternative_names.get(name="Researcher")
+
+    with pytest.raises(ValidationError), transaction.atomic():
+        if operation == "remove":
+            role.alternative_names.remove(title)
+        elif operation == "clear":
+            role.alternative_names.clear()
+        elif operation == "reverse_remove":
+            title.roles.remove(role)
+        else:
+            title.roles.clear()
+
+    assert role.alternative_names.filter(pk=title.pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("operation", ["remove", "reverse_remove", "delete_role"])
+def test_unlinked_titles_are_deleted_only_after_the_last_role(
+    competency_domain: CompetencyDomain, operation: str
+) -> None:
+    """Unlinking one Role preserves a shared title until its final link is gone."""
+    first = Role.objects.create(
+        name="First", primary_competency_domain=competency_domain
+    )
+    second = Role.objects.create(
+        name="Second", primary_competency_domain=competency_domain
+    )
+    shared = RoleTitle.objects.create(name="Shared")
+    first.alternative_names.add(shared)
+    second.alternative_names.add(shared)
+
+    first.alternative_names.remove(shared)
+    assert RoleTitle.objects.filter(pk=shared.pk).exists()
+
+    if operation == "remove":
+        second.alternative_names.remove(shared)
+    elif operation == "reverse_remove":
+        shared.roles.remove(second)
+    else:
+        second.delete()
+
+    assert not RoleTitle.objects.filter(pk=shared.pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "operation", ["edit", "edit_slug", "delete", "queryset_delete"]
+)
+def test_canonical_title_cannot_be_changed_or_deleted(
+    competency_domain: CompetencyDomain, operation: str
+) -> None:
+    """A title used as a Role's name cannot be edited or deleted."""
+    role = Role.objects.create(
+        name="Researcher", primary_competency_domain=competency_domain
+    )
+    title = role.alternative_names.get(name="Researcher")
+
+    with pytest.raises(ValidationError), transaction.atomic():
+        if operation == "edit":
+            title.name = "Scientist"
+            title.save()
+        elif operation == "edit_slug":
+            title.slug = "scientist"
+            title.save()
+        elif operation == "delete":
+            title.delete()
+        else:
+            RoleTitle.objects.filter(pk=title.pk).delete()
+
+    assert role.alternative_names.filter(name="Researcher").exists()
+
+
+@pytest.mark.django_db
+def test_role_validation_and_rename_keep_slug(
+    competency_domain: CompetencyDomain,
+) -> None:
+    """A Role keeps its canonical slug and cannot repeat its primary domain."""
+    role = Role.objects.create(
+        name="Research Software Engineer",
+        description="Supports research software.",
+        primary_competency_domain=competency_domain,
+    )
+    with pytest.raises(ValidationError, match="secondary"):
+        with transaction.atomic():
+            role.secondary_competency_domains.add(competency_domain)
+    role.name = "Renamed Role"
+    role.save()
+
+    assert role.slug == "research-software-engineer"
+    assert set(role.alternative_names.values_list("name", flat=True)) == {
+        "Research Software Engineer",
+        "Renamed Role",
+    }
+
+
+@pytest.mark.django_db
+def test_role_reuses_shared_title_and_rejects_slug_collision(
+    competency_domain: CompetencyDomain,
+) -> None:
+    """Roles reuse exact titles, but distinct titles cannot share a slug."""
+    title = RoleTitle.objects.create(name="Data Analyst")
+    role = Role.objects.create(
+        name="Data Analyst", primary_competency_domain=competency_domain
+    )
+    assert role.alternative_names.get() == title
+
+    with pytest.raises(ValidationError), transaction.atomic():
+        Role.objects.create(
+            name="Data-Analyst",
+            slug="another-role",
+            primary_competency_domain=competency_domain,
+        )
+    assert not Role.objects.filter(name="Data-Analyst").exists()
+
+
+@pytest.mark.django_db
+def test_role_save_does_not_validate_secondary_domains(
+    competency_domain: CompetencyDomain,
+) -> None:
+    """A direct Role save does not validate its existing secondary domains."""
+    secondary = CompetencyDomain.objects.create(
+        name="Secondary domain", description="Another domain"
+    )
+    role = Role.objects.create(
+        name="Researcher", primary_competency_domain=competency_domain
+    )
+    role.secondary_competency_domains.add(secondary)
+    role.primary_competency_domain = secondary
+
+    role.full_clean()
+    role.save()
+    role.refresh_from_db()
+    assert role.primary_competency_domain == secondary
+
+
+@pytest.mark.django_db
+def test_reverse_secondary_domain_addition_rejects_primary(
+    competency_domain: CompetencyDomain,
+) -> None:
+    """Adding a Role from a domain also rejects its primary domain."""
+    role = Role.objects.create(
+        name="Researcher", primary_competency_domain=competency_domain
+    )
+
+    with pytest.raises(ValidationError, match="must be distinct"):
+        with transaction.atomic():
+            competency_domain.secondary_roles.add(role)
+
+    assert not role.secondary_competency_domains.exists()
 
 
 @pytest.mark.django_db

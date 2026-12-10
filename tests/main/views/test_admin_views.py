@@ -19,6 +19,8 @@ from main.models import (
     LearningResource,
     Profile,
     Provider,
+    Role,
+    RoleTitle,
     Skill,
     SkillLevel,
     Team,
@@ -100,6 +102,174 @@ class TestCompetencyAdmin(AdminMixin):
         return Competency.objects.create(
             competency_domain=competency_domain, **self._data
         )
+
+
+class TestRoleAdmin(AdminMixin):
+    """Test suite for the Role admin views."""
+
+    _model = Role
+    _data: ClassVar[dict[str, Any]] = {
+        "name": "Test Role",
+        "description": "Test role description",
+    }
+
+    def _create_object(self):
+        competency_domain = CompetencyDomain.objects.create(
+            **TestCompetencyDomainAdmin._data
+        )
+        return Role.objects.create(
+            primary_competency_domain=competency_domain, **self._data
+        )
+
+    def test_swap_primary_and_secondary_domains(self, admin_client):
+        """A valid edit can promote a secondary domain and demote the primary."""
+        primary = CompetencyDomain.objects.create(
+            name="Primary domain", description="Primary"
+        )
+        secondary = CompetencyDomain.objects.create(
+            name="Secondary domain", description="Secondary"
+        )
+        role = Role.objects.create(name="Researcher", primary_competency_domain=primary)
+        role.secondary_competency_domains.add(secondary)
+
+        response = admin_client.post(
+            reverse("admin:main_role_change", args=[role.pk]),
+            {
+                "name": role.name,
+                "slug": role.slug,
+                "primary_competency_domain": secondary.pk,
+                "secondary_competency_domains": [primary.pk],
+                "Role_alternative_names-TOTAL_FORMS": "0",
+                "Role_alternative_names-INITIAL_FORMS": "0",
+                "_save": "Save",
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        role.refresh_from_db()
+        assert role.primary_competency_domain == secondary
+        assert list(role.secondary_competency_domains.all()) == [primary]
+
+    def test_reject_primary_domain_as_secondary(self, admin_client):
+        """Invalid domain mappings are rejected without changing the Role."""
+        primary = CompetencyDomain.objects.create(
+            name="Primary domain", description="Primary"
+        )
+        secondary = CompetencyDomain.objects.create(
+            name="Secondary domain", description="Secondary"
+        )
+        role = Role.objects.create(name="Researcher", primary_competency_domain=primary)
+        role.secondary_competency_domains.add(secondary)
+
+        response = admin_client.post(
+            reverse("admin:main_role_change", args=[role.pk]),
+            {
+                "name": role.name,
+                "slug": role.slug,
+                "primary_competency_domain": secondary.pk,
+                "secondary_competency_domains": [secondary.pk],
+                "_save": "Save",
+            },
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert b"must be distinct" in response.content
+        role.refresh_from_db()
+        assert role.primary_competency_domain == primary
+        assert list(role.secondary_competency_domains.all()) == [secondary]
+
+    def test_reject_primary_domain_as_secondary_on_creation(
+        self, admin_client, competency_domain
+    ):
+        """A new Role cannot repeat its primary domain as a secondary domain."""
+        response = admin_client.post(
+            reverse("admin:main_role_add"),
+            {
+                "name": "Researcher",
+                "primary_competency_domain": competency_domain.pk,
+                "secondary_competency_domains": [competency_domain.pk],
+                "_save": "Save",
+            },
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert b"must be distinct" in response.content
+        assert not Role.objects.filter(name="Researcher").exists()
+
+    @pytest.mark.parametrize("change", ["delete", "replace"])
+    def test_cannot_remove_current_name_from_titles(
+        self, admin_client, competency_domain, change
+    ):
+        """The Role's current name cannot be deleted or replaced in the inline."""
+        role = Role.objects.create(
+            name="Researcher", primary_competency_domain=competency_domain
+        )
+        title = role.alternative_names.get(name=role.name)
+        link = Role.alternative_names.through.objects.get(role=role, roletitle=title)
+        replacement = RoleTitle.objects.create(name="Scientist")
+
+        data = {
+            "name": role.name,
+            "slug": role.slug,
+            "primary_competency_domain": competency_domain.pk,
+            "Role_alternative_names-TOTAL_FORMS": "1",
+            "Role_alternative_names-INITIAL_FORMS": "1",
+            "Role_alternative_names-0-id": link.pk,
+            "Role_alternative_names-0-roletitle": (
+                replacement.pk if change == "replace" else title.pk
+            ),
+            "_save": "Save",
+        }
+        if change == "delete":
+            data["Role_alternative_names-0-DELETE"] = "on"
+        response = admin_client.post(
+            reverse("admin:main_role_change", args=[role.pk]), data
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert b"must retain its current name" in response.content
+        assert role.alternative_names.filter(pk=title.pk).exists()
+
+    @pytest.mark.parametrize("rename", [False, True])
+    def test_can_remove_non_current_title(
+        self, admin_client, competency_domain, rename
+    ):
+        """Other titles can be unlinked, including a Role's previous name."""
+        role = Role.objects.create(
+            name="Researcher", primary_competency_domain=competency_domain
+        )
+        title = role.alternative_names.get(name=role.name)
+        if not rename:
+            title = RoleTitle.objects.create(name="Scientist")
+            role.alternative_names.add(title)
+        link = Role.alternative_names.through.objects.get(role=role, roletitle=title)
+
+        response = admin_client.post(
+            reverse("admin:main_role_change", args=[role.pk]),
+            {
+                "name": "New Researcher" if rename else role.name,
+                "slug": role.slug,
+                "primary_competency_domain": competency_domain.pk,
+                "Role_alternative_names-TOTAL_FORMS": "1",
+                "Role_alternative_names-INITIAL_FORMS": "1",
+                "Role_alternative_names-0-id": link.pk,
+                "Role_alternative_names-0-roletitle": title.pk,
+                "Role_alternative_names-0-DELETE": "on",
+                "_save": "Save",
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        role.refresh_from_db()
+        assert not role.alternative_names.filter(pk=title.pk).exists()
+        assert role.alternative_names.filter(name=role.name).exists()
+
+
+class TestRoleTitleAdmin(AdminMixin):
+    """Test suite for the RoleTitle admin views."""
+
+    _model = RoleTitle
+    _data: ClassVar[dict[str, Any]] = {"name": "Researcher"}
 
 
 class TestProviderAdmin(AdminMixin):
