@@ -205,6 +205,7 @@ $utilities: map-merge(
       values: map-merge(
         $utilities-text-colors,
         (
+          "primary": rgba(var(--#{$prefix}link-color-rgb), var(--#{$prefix}text-opacity)),
           "white": $white,
           "muted": var(--#{$prefix}secondary-color),
           "black-50": rgba($black, .5),
