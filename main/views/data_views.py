@@ -67,8 +67,9 @@ class FrameworkModelExportView(View):
         export_format = available_formats.get(format_name)
         if export_format is None:
             return HttpResponseBadRequest(
-                f"Export format '{format_name}' is not supported. "
-                f"Select one of: {str(list(available_formats.keys())).strip('[]')}"
+                "Unsupported export format. Choose one of: "
+                + str(list(available_formats.keys())).strip("[]"),
+                content_type="text/plain",
             )
 
         dataset = resource_class().export(model._default_manager.all())
@@ -176,10 +177,9 @@ class FrameworkCoreView(View):
         format_name = request.GET.get("format", "json")
         if format_name not in ["json", "csv"]:
             return HttpResponseBadRequest(
-                f"Export format '{format_name}' is not supported. "
-                "Must be 'csv' or 'json'."
+                "Unsupported export format. Choose one of: 'csv', 'json'",
+                content_type="text/plain",
             )
-
         framework = export_skills_competencies()
 
         if format_name == "csv":
