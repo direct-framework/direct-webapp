@@ -58,5 +58,17 @@ html {
 
 .breadcrumb-item:hover > .competency-pathway-link,
 .breadcrumb-item > .competency-pathway-link:focus-visible {
-  color: var(--ar-primary);
+  color: var(--ar-link-color);
+}
+
+.btn-outline-primary {
+  --ar-btn-hover-color: #{$white};
+  --ar-btn-active-color: #{$white};
+}
+
+@include color-mode(dark) {
+  .btn-outline-primary {
+    --ar-btn-color: var(--ar-link-color);
+    --ar-btn-border-color: var(--ar-link-color);
+  }
 }
