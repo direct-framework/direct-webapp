@@ -34,6 +34,7 @@ plugins:
 
 nav:
   - DIRECT WebApp documentation: index.md
+  - framework-data-exports.md
   - Developer Guide:
       - Django architecture: dev-guide/architecture.md
       - Development conventions: dev-guide/development.md

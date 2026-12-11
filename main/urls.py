@@ -67,6 +67,19 @@ policies_patterns = [
     path("licensing/", views.LicensingPageView.as_view(), name="licensing"),
 ]
 
+data_export_patterns = [
+    path(
+        "framework/core/",
+        views.FrameworkCoreView.as_view(),
+        name="framework-core-export",
+    ),
+    path(
+        "framework/<slug:resource_name>/",
+        views.FrameworkModelExportView.as_view(),
+        name="framework-model-export",
+    ),
+]
+
 urlpatterns = [
     path("", views.IndexPageView.as_view(), name="index"),
     path(
@@ -99,8 +112,7 @@ urlpatterns = [
     path("our-team/", views.TeamPageView.as_view(), name="our_team"),
     path("get-involved/", views.GetInvolvedPageView.as_view(), name="get_involved"),
     path("events/", views.EventsPageView.as_view(), name="events"),
-    path("framework-json/", views.FrameworkJSONView.as_view(), name="framework_json"),
-    path("framework-csv/", views.FrameworkCSVView.as_view(), name="framework_csv"),
+    path("api/", include(data_export_patterns)),
     path(
         "view_skill_profile/",
         views.ViewSkillProfilePageView.as_view(),
