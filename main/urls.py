@@ -69,14 +69,14 @@ policies_patterns = [
 
 data_export_patterns = [
     path(
+        "framework/core/",
+        views.FrameworkCoreView.as_view(),
+        name="framework-core-export",
+    ),
+    path(
         "framework/<slug:resource_name>/",
         views.FrameworkModelExportView.as_view(),
         name="framework-model-export",
-    ),
-    path(
-        "framework/core",
-        views.FrameworkCoreView.as_view(),
-        name="framework-core-export",
     ),
 ]
 
