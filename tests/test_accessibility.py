@@ -21,14 +21,30 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 class AccessibilityViolation(AssertionError):
-    """Distinguish axe violations from navigation, setup, and scanner errors."""
+    """Report unexpected axe results separately from setup and scanner errors."""
 
 
-known_violations = pytest.mark.xfail(
-    reason="Known axe violations see report",
-    raises=AccessibilityViolation,
-    strict=True,
-)
+# Known page-content violations remaining after the shared-layout fixes in #872.
+KNOWN_PAGE_VIOLATIONS = {
+    "django_registration_complete": {"page-has-heading-one"},
+    "django_registration_disallowed": {"page-has-heading-one"},
+    "django_registration_register": {"page-has-heading-one"},
+    "events": {"heading-order"},
+    "get_involved": {"heading-order"},
+    "index": {"heading-order"},
+    "learning_providers": {"link-name"},
+    "our_team": {"heading-order"},
+    "password_change": {"page-has-heading-one"},
+    "password_change_done": {"page-has-heading-one"},
+    "profile": {"page-has-heading-one"},
+    "roles": {"page-has-heading-one"},
+    "self_assess": {"heading-order", "select-name"},
+    "skill_detail": {"list", "page-has-heading-one"},
+    "skill_levels": {"empty-heading", "heading-order"},
+    "skills_and_competencies": {"heading-order"},
+    "skills_profile": {"listitem"},
+    "view_skill_profile": {"listitem"},
+}
 
 # Argument-free routes that are not scanned by the discovered-page tests.
 EXCLUDED_URL_NAMES = {
@@ -126,8 +142,8 @@ def accessibility_data(mocker):
         )
 
 
-def check_accessibility(page: Page, url: str, filename: str) -> None:
-    """Check the intended, fully loaded page and report any axe violations."""
+def _load_page(page: Page, url: str) -> None:
+    """Wait for the intended page and its theme stylesheet before scanning."""
     response = page.goto(url)
     assert response is not None and response.status == 200
     expect(page).to_have_url(url)
@@ -138,26 +154,75 @@ def check_accessibility(page: Page, url: str, filename: str) -> None:
                 && sheet.cssRules.length > 0
         )"""
     ), "The theme stylesheet must load before scanning."
+
+
+def _scan_page(page: Page, filename: str) -> None:
+    """Generate an axe report and fail on new or stale violation expectations."""
     violations = Axe().run(
         page,
         filename=filename,
         report_on_violation_only=True,
         json_report_generated=False,
     )["violations"]
-    if violations:
+    expected = KNOWN_PAGE_VIOLATIONS.get(filename, set())
+    actual = {violation["id"] for violation in violations}
+    if (
+        expected
+        and actual == expected
+        and all(
+            # A heading-order regression in the header or footer must still fail.
+            len(node["target"]) == 1
+            and page.locator("main").locator(node["target"][0]).count() == 1
+            for violation in violations
+            if violation["id"] == "heading-order"
+            for node in violation["nodes"]
+        )
+    ):
+        pytest.xfail(
+            f"Known page-specific axe violations: {', '.join(sorted(expected))}"
+        )
+    if violations or expected:
         raise AccessibilityViolation(
-            f"Accessibility violations on {url}:\n{pformat(violations)}"
+            f"Axe violations on {page.url}: {sorted(actual)} "
+            f"(known page-specific rules: {sorted(expected)}).\n{pformat(violations)}"
         )
 
 
-@known_violations
+def check_accessibility(page: Page, url: str, filename: str) -> None:
+    """Scan the intended, fully loaded page and report any axe violations."""
+    _load_page(page, url)
+    _scan_page(page, filename)
+
+
 @pytest.mark.parametrize("page_url", PUBLIC_PAGES)
 def test_public_pages(live_server, page: Page, page_url):
     """Scan public pages discovered from the URL configuration."""
     check_accessibility(page, live_server.url + reverse(page_url), page_url)
 
 
-@known_violations
+def test_shared_layout_on_mobile_in_dark_mode(live_server, page: Page):
+    """Exercise shared controls at a narrow viewport and scan dark mode."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    _load_page(page, live_server.url + reverse("learning_resources"))
+
+    nav = page.get_by_role("navigation", name="Main")
+    toggle = page.get_by_role("button", name="Toggle navigation")
+    toggle.click()
+    expect(nav.get_by_role("link", name="About", exact=True)).to_be_visible()
+
+    theme_switch = page.get_by_role("switch", name="Dark mode")
+    theme_switch.press("Space")
+    expect(page.locator("html")).to_have_attribute("data-bs-theme", "dark")
+
+    footer = page.get_by_role("contentinfo")
+    footer.scroll_into_view_if_needed()
+    back_to_top = footer.get_by_role("link", name="Scroll back to top")
+    expect(back_to_top).to_be_visible()
+    _scan_page(page, "learning_resources_mobile_dark")
+    back_to_top.click()
+    page.wait_for_function("window.scrollY === 0")
+
+
 @pytest.mark.parametrize("page_url", ACCOUNT_PAGES)
 def test_account_pages(live_server, page: Page, login, user, page_url):
     """Scan account forms, a populated skill profile, and team memberships."""
@@ -171,7 +236,6 @@ def test_account_pages(live_server, page: Page, login, user, page_url):
     check_accessibility(page, live_server.url + reverse(page_url), page_url)
 
 
-@known_violations
 @pytest.mark.parametrize(
     ("page_url", "model"),
     [("skill_detail", Skill), ("learning_provider_detail", Provider)],
@@ -182,7 +246,6 @@ def test_detail_pages(live_server, page: Page, page_url, model):
     check_accessibility(page, live_server.url + url, page_url)
 
 
-@known_violations
 def test_shared_skill_profile(live_server, page: Page):
     """Scan a shared competency wheel with representative profile data."""
     skill = Skill.objects.select_related("competency__competency_domain").first()
@@ -211,7 +274,6 @@ def test_shared_skill_profile(live_server, page: Page):
     check_accessibility(page, url, "view_skill_profile")
 
 
-@known_violations
 @pytest.mark.parametrize("page_url", ["team-invitation-link", "team-invitation-accept"])
 def test_team_invitation_pages(
     live_server, page: Page, login, user, admin_user, page_url
