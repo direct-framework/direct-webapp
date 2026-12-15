@@ -206,7 +206,7 @@ class SkillProfileForm(forms.Form):
             competency_elements = []
             for competency, skills_list in competencies.items():
                 # Add competency heading
-                competency_heading = f"<h4>{competency}</h4>"
+                competency_heading = f'<h3 class="h4">{competency}</h3>'
 
                 # Outer card div
                 competency_div = Div(css_class="mt-5 card rounded-1 competency-card")
