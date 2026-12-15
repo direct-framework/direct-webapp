@@ -38,7 +38,7 @@ KNOWN_PAGE_VIOLATIONS = {
     "password_change_done": {"page-has-heading-one"},
     "profile": {"page-has-heading-one"},
     "roles": {"page-has-heading-one"},
-    "self_assess": {"heading-order", "select-name"},
+    "self_assess": {"select-name"},
     "skill_detail": {"list", "page-has-heading-one"},
     "skill_levels": {"empty-heading", "heading-order"},
     "skills_and_competencies": {"heading-order"},
