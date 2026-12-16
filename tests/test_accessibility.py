@@ -20,32 +20,6 @@ from main.team_services import create_team, generate_invitation_token
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-class AccessibilityViolation(AssertionError):
-    """Report unexpected axe results separately from setup and scanner errors."""
-
-
-# Known page-content violations remaining after the shared-layout fixes in #872.
-KNOWN_PAGE_VIOLATIONS = {
-    "django_registration_complete": {"page-has-heading-one"},
-    "django_registration_disallowed": {"page-has-heading-one"},
-    "django_registration_register": {"page-has-heading-one"},
-    "events": {"heading-order"},
-    "get_involved": {"heading-order"},
-    "index": {"heading-order"},
-    "learning_providers": {"link-name"},
-    "our_team": {"heading-order"},
-    "password_change": {"page-has-heading-one"},
-    "password_change_done": {"page-has-heading-one"},
-    "profile": {"page-has-heading-one"},
-    "roles": {"page-has-heading-one"},
-    "self_assess": {"select-name"},
-    "skill_detail": {"list", "page-has-heading-one"},
-    "skill_levels": {"empty-heading", "heading-order"},
-    "skills_and_competencies": {"heading-order"},
-    "skills_profile": {"listitem"},
-    "view_skill_profile": {"listitem"},
-}
-
 # Argument-free routes that are not scanned by the discovered-page tests.
 EXCLUDED_URL_NAMES = {
     # Non-HTML responses or POST-only endpoints.
@@ -157,35 +131,14 @@ def _load_page(page: Page, url: str) -> None:
 
 
 def _scan_page(page: Page, filename: str) -> None:
-    """Generate an axe report and fail on new or stale violation expectations."""
+    """Generate an axe report and fail on any violation."""
     violations = Axe().run(
         page,
         filename=filename,
         report_on_violation_only=True,
         json_report_generated=False,
     )["violations"]
-    expected = KNOWN_PAGE_VIOLATIONS.get(filename, set())
-    actual = {violation["id"] for violation in violations}
-    if (
-        expected
-        and actual == expected
-        and all(
-            # A heading-order regression in the header or footer must still fail.
-            len(node["target"]) == 1
-            and page.locator("main").locator(node["target"][0]).count() == 1
-            for violation in violations
-            if violation["id"] == "heading-order"
-            for node in violation["nodes"]
-        )
-    ):
-        pytest.xfail(
-            f"Known page-specific axe violations: {', '.join(sorted(expected))}"
-        )
-    if violations or expected:
-        raise AccessibilityViolation(
-            f"Axe violations on {page.url}: {sorted(actual)} "
-            f"(known page-specific rules: {sorted(expected)}).\n{pformat(violations)}"
-        )
+    assert not violations, f"Axe violations on {page.url}:\n{pformat(violations)}"
 
 
 def check_accessibility(page: Page, url: str, filename: str) -> None:
@@ -223,17 +176,31 @@ def test_shared_layout_on_mobile_in_dark_mode(live_server, page: Page):
     page.wait_for_function("window.scrollY === 0")
 
 
-@pytest.mark.parametrize("page_url", ACCOUNT_PAGES)
+@pytest.mark.parametrize("page_url", [*ACCOUNT_PAGES, "team-detail"])
 def test_account_pages(live_server, page: Page, login, user, page_url):
-    """Scan account forms, a populated skill profile, and team memberships."""
+    """Scan account forms, a populated skill profile, and team pages."""
     SkillProfile.objects.create(
         profile=user.profile,
         skill=Skill.objects.order_by("pk")[0],
         skill_level=SkillLevel.objects.get(level=1),
     )
-    create_team(user=user, name="Research team", description="A research team")
+    team = create_team(user=user, name="Research team", description="A research team")
     login(user)
-    check_accessibility(page, live_server.url + reverse(page_url), page_url)
+    kwargs = {"slug": team.slug} if page_url == "team-detail" else None
+    check_accessibility(
+        page, live_server.url + reverse(page_url, kwargs=kwargs), page_url
+    )
+
+
+def test_self_assessment_on_mobile(live_server, page: Page, login, user):
+    """Check that the search and level controls have useful accessible names."""
+    skill = Skill.objects.order_by("pk")[0]
+    page.set_viewport_size({"width": 390, "height": 844})
+    login(user)
+    _load_page(page, live_server.url + reverse("self_assess"))
+    page.get_by_role("textbox", name="Search", exact=True).fill(skill.name)
+    expect(page.get_by_role("combobox", name=skill.name, exact=True)).to_be_visible()
+    _scan_page(page, "self_assess_mobile")
 
 
 @pytest.mark.parametrize(
@@ -272,6 +239,11 @@ def test_shared_skill_profile(live_server, page: Page):
     )
     url = live_server.url + reverse("view_skill_profile") + "?" + query
     check_accessibility(page, url, "view_skill_profile")
+    share = page.get_by_role("button", name="Share", exact=True)
+    share.press("Space")
+    expect(page.get_by_role("link", name="Open Link", exact=True)).to_be_visible()
+    expect(page.locator(".dropdown-menu.show")).to_have_css("opacity", "1")
+    _scan_page(page, "view_skill_profile_share_open")
 
 
 @pytest.mark.parametrize("page_url", ["team-invitation-link", "team-invitation-accept"])
