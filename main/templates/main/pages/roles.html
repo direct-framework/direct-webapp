@@ -11,6 +11,7 @@
 {% endblock breadcrumb_items %}
 {% block content %}
     <section id="roles" class="container">
+        <h1 class="pb-2 pb-lg-3">Roles</h1>
         {% if chart_data %}
             {% for profile in chart_data %}
                 <section id="role-{{ profile.user_id }}" class="overflow-hidden pb-5">
