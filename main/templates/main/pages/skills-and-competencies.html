@@ -80,10 +80,10 @@
                                 {% for competency in competencies %}
                                     <div class="card rounded-1 mt-5">
                                         <div class="card-body">
-                                            <h5 id="competency-{{ competency.slug }}"
-                                                class="card-title d-flex align-items-center">
+                                            <h3 id="competency-{{ competency.slug }}"
+                                                class="h5 card-title d-flex align-items-center">
                                                 <span class="me-2">{{ competency.name }}</span>
-                                            </h5>
+                                            </h3>
                                             {% if competency.description %}
                                                 <p class="card-text">{{ competency.description }}</p>
                                             {% endif %}

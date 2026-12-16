@@ -5,9 +5,7 @@
 {% endblock title %}
 {% block content %}
     <section class="container">
-        <p>
-            <b>View or update your profile</b>
-        </p>
+        <h1 class="h2">View or update your profile</h1>
         <form method="post">
             {% csrf_token %}
             {{ form|crispy }}

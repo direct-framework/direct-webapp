@@ -70,6 +70,8 @@ def render_provider(provider: Provider | None) -> SafeString:
 class ProviderTable(tables.Table):
     """Table class for the Learning Provider model."""
 
+    url = tables.Column()  # render_url supplies the link.
+
     class Meta:
         """Meta options for the ProviderTable."""
 
