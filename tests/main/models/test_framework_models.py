@@ -148,6 +148,7 @@ def test_learning_resource_model(
     assert learning_resource.description == "A learning resource"
     assert learning_resource.slug == "learning-resource"
     assert learning_resource.language == ["en"]
+    assert learning_resource.url == "https://example.com/resource"
     assert learning_resource.provider == provider
 
     learning_resource.language = "invalid-lang"
