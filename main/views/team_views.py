@@ -20,6 +20,7 @@ from ..team_services import (
     accept_invitation,
     aggregate_team_skill_profile,
     change_member_role,
+    delete_team,
     generate_invitation_token,
     leave_team,
     resolve_invitation_token,
@@ -73,6 +74,10 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
             can_manage_members=can_manage_members,
         )
         context["can_manage_members"] = can_manage_members
+        context["can_delete_team"] = (
+            self.request.user.pk in manager_ids
+            and self.request.user.has_perm("main.delete_team", self.object)
+        )
         context["is_member"] = any(
             membership.user_id == self.request.user.pk for membership in memberships
         )
@@ -160,6 +165,43 @@ class TeamLeaveView(TermsAcceptedMixin, TemplateView):
             )
             return redirect("team-detail", slug=team.slug)
         messages.success(request, f"You have left {team.name}.")
+        return redirect("my_teams")
+
+
+class TeamDeleteView(TermsAcceptedMixin, PermissionRequiredMixin, TemplateView):
+    """Let a team manager confirm permanent deletion of a team."""
+
+    request: AuthenticatedHttpRequest
+    template_name = "main/team_delete_confirmation.html"
+    login_url: str
+    permission_required = "main.delete_team"
+    accept_global_perms = False
+    return_404 = True
+    team: Team
+
+    def get_permission_object(self) -> Team:
+        """Return the team only if the signed-in user is one of its managers."""
+        self.team = get_object_or_404(
+            Team,
+            slug=self.kwargs["team_slug"],
+            members__user=self.request.user,
+            members__manager=True,
+        )
+        return self.team
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """Add the team to the confirmation page."""
+        return super().get_context_data(team=self.team, **kwargs)
+
+    def post(self, request: AuthenticatedHttpRequest, team_slug: str) -> HttpResponse:
+        """Delete the confirmed team and return its manager to My Teams."""
+        if request.POST.get("team_id") != str(self.team.pk):
+            raise Http404
+        try:
+            delete_team(team=self.team, actor=request.user)
+        except (Team.DoesNotExist, ValidationError) as exc:
+            raise Http404 from exc
+        messages.success(request, f"You deleted {self.team.name}.")
         return redirect("my_teams")
 
 
