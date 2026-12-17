@@ -23,6 +23,7 @@ from ..team_services import (
     delete_team,
     generate_invitation_token,
     leave_team,
+    remove_member,
     resolve_invitation_token,
 )
 from .account_views import AuthenticatedHttpRequest, TermsAcceptedMixin
@@ -74,6 +75,9 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
             can_manage_members=can_manage_members,
         )
         context["can_manage_members"] = can_manage_members
+        context["can_remove_members"] = (
+            can_manage_members and self.request.user.pk in manager_ids
+        )
         context["can_delete_team"] = (
             self.request.user.pk in manager_ids
             and self.request.user.has_perm("main.delete_team", self.object)
@@ -255,6 +259,64 @@ class TeamMemberRoleView(TermsAcceptedMixin, PermissionRequiredMixin, View):
                     f"{membership.user.get_full_name() or membership.user.username} "
                     "is no longer a manager of this team.",
                 )
+        return redirect("team-detail", slug=self.team.slug)
+
+
+class TeamMemberRemovalView(TermsAcceptedMixin, PermissionRequiredMixin, TemplateView):
+    """Let a team manager confirm removing a member."""
+
+    request: AuthenticatedHttpRequest
+    template_name = "main/team_member_remove_confirmation.html"
+    login_url: str
+    permission_required = "main.manage_team_members"
+    accept_global_perms = False
+    return_404 = True
+    team: Team
+
+    def get_permission_object(self) -> Team:
+        """Return the team only when the signed-in user is one of its managers."""
+        self.team = get_object_or_404(
+            Team,
+            slug=self.kwargs["team_slug"],
+            members__user=self.request.user,
+            members__manager=True,
+        )
+        return self.team
+
+    def _get_membership(self) -> TeamMembership:
+        """Return the member to remove, restricted to this team."""
+        return get_object_or_404(
+            TeamMembership.objects.select_related("user"),
+            pk=self.kwargs["membership_id"],
+            team=self.team,
+        )
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """Add the team and member to the confirmation page."""
+        return super().get_context_data(
+            team=self.team, membership=self._get_membership(), **kwargs
+        )
+
+    def post(
+        self, request: AuthenticatedHttpRequest, team_slug: str, membership_id: int
+    ) -> HttpResponse:
+        """Remove the confirmed member and return the manager to the team page."""
+        membership = self._get_membership()
+        try:
+            remove_member(
+                team=self.team,
+                actor=cast("UserType", request.user),
+                member=membership.user,
+            )
+        except (Team.DoesNotExist, TeamMembership.DoesNotExist) as exc:
+            raise Http404 from exc
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        else:
+            member_name = membership.user.get_full_name() or membership.user.username
+            messages.success(
+                request, f"You removed {member_name} from {self.team.name}."
+            )
         return redirect("team-detail", slug=self.team.slug)
 
 
