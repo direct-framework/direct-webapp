@@ -18,7 +18,7 @@
 {% block content %}
     <section id="skill_details" class="container">
         <div class="row">
-            <h2>Skill: {{ skill.name }}</h2>
+            <h1 class="h2">Skill: {{ skill.name }}</h1>
             <div class="mb-4">
                 <span class="fw-semibold">Competency pathway</span>
                 <nav aria-label="Competency hierarchy">
@@ -40,35 +40,37 @@
             </div>
             <p class="fs-lg mb-4">{{ skill.description }}</p>
             {% if related_skills %}
-                <h3>Related skills</h3>
-                <ul>
+                <h2 class="h3">Related skills</h2>
+                <ul class="list-inline" role="list">
                     {% for related in related_skills %}
-                        <a href="{% url 'skill_detail' related.slug %}"
-                           class="btn btn-outline-primary rounded-pill btn-sm">{{ related.name }}</a>
+                        <li class="list-inline-item mb-1">
+                            <a href="{% url 'skill_detail' related.slug %}"
+                               class="btn btn-outline-primary rounded-pill btn-sm">{{ related.name }}</a>
+                        </li>
                     {% endfor %}
                 </ul>
             {% endif %}
             {% if learning_resources_table.rows %}
                 <section class="card border-0 py-1 p-md-2 p-xl-3 p-xxl-4 mb-4">
-                    <h3>Learning resources</h3>
+                    <h2 class="h3">Learning resources</h2>
                     {% render_table learning_resources_table %}
                 </section>
             {% endif %}
             {% if tools_table.rows %}
                 <section class="card border-0 py-1 p-md-2 p-xl-3 p-xxl-4 mb-4">
-                    <h3>Computational tools</h3>
+                    <h2 class="h3">Computational tools</h2>
                     {% render_table tools_table %}
                 </section>
             {% endif %}
             {% if languages_table.rows %}
                 <section class="card border-0 py-1 p-md-2 p-xl-3 p-xxl-4 mb-4">
-                    <h3>Programming or data languages</h3>
+                    <h2 class="h3">Programming or data languages</h2>
                     {% render_table languages_table %}
                 </section>
             {% endif %}
             {% if methodologies_table.rows %}
                 <section class="card border-0 py-1 p-md-2 p-xl-3 p-xxl-4 mb-4">
-                    <h3>Methodologies</h3>
+                    <h2 class="h3">Methodologies</h2>
                     {% render_table methodologies_table %}
                 </section>
             {% endif %}
