@@ -33,7 +33,7 @@ repos:
       - id: mypy
         exclude: manage.py
         additional_dependencies:
-          - django-stubs[compatible-mypy]
+          - django-stubs[compatible-mypy]==6.1.2
           - django-stubs-ext
           - types-Markdown
           - types-requests
