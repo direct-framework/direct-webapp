@@ -1,7 +1,7 @@
 {% load static %}
 <footer class="footer">
-    <div class="bg-primary py-4" data-bs-theme="dark">
-        <div class="container fs-lg text-body text-center">
+    <div class="bg-primary py-4">
+        <div class="container fs-lg text-white text-center">
             Ready to map your skills and plan your development? <a class="text-white" href="{% url 'self_assess' %}">Start Using the Framework</a>
         </div>
     </div>
@@ -13,7 +13,7 @@
                        href="{% url 'index' %}">
                         <span class="text-primary flex-shrink-0 me-3">
                             <img src="{% static 'assets/app-icons/logo.svg' %}"
-                                 alt="DIRECT"
+                                 alt=""
                                  width="40">
                         </span>
                         <span class="fw-semibold">DIRECT</span>
@@ -65,10 +65,10 @@
                         </a>
                     </div>
                 </div>
-                <div class="col-xl-8 offset-xl-1 col-lg-9">
+                <nav class="col-xl-8 offset-xl-1 col-lg-9" aria-label="Footer">
                     <div class="row row-cols-sm-3 row-cols-1">
                         <div class="col">
-                            <h6 class="text-muted text-uppercase fs-xs fw-semibold mb-3">About</h6>
+                            <p class="text-body-secondary text-uppercase fs-xs fw-semibold mb-3">About</p>
                             <ul class="nav flex-column mb-0">
                                 <li class="nav-item mb-2">
                                     <a class="nav-link p-0"
@@ -93,7 +93,7 @@
                             </ul>
                         </div>
                         <div class="col">
-                            <h6 class="text-muted text-uppercase fs-xs fw-semibold mb-3">Framework</h6>
+                            <p class="text-body-secondary text-uppercase fs-xs fw-semibold mb-3">Framework</p>
                             <ul class="nav flex-column mb-0">
                                 <li class="nav-item mb-2">
                                     <a class="nav-link p-0"
@@ -118,7 +118,7 @@
                             </ul>
                         </div>
                         <div class="col">
-                            <h6 class="text-muted text-uppercase fs-xs fw-semibold mb-3">Policies</h6>
+                            <p class="text-body-secondary text-uppercase fs-xs fw-semibold mb-3">Policies</p>
                             <ul class="nav flex-column mb-0">
                                 <li class="nav-item mb-2">
                                     <a class="nav-link p-0"
@@ -139,24 +139,24 @@
                             </ul>
                         </div>
                     </div>
-                </div>
+                </nav>
             </div>
             <div class="fs-sm text-body-secondary">© All rights reserved.</div>
         </div>
     </div>
+    <a class="btn-scroll-top"
+       href="#top"
+       data-scroll
+       aria-label="Scroll back to top">
+        <svg viewBox="0 0 40 40"
+             fill="currentColor"
+             xmlns="http://www.w3.org/2000/svg"
+             aria-hidden="true">
+            <circle cx="20" cy="20" r="19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"></circle>
+        </svg>
+        <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
+    </a>
 </footer>
-<!-- Back to top button -->
-<a class="btn-scroll-top"
-   href="#top"
-   data-scroll
-   aria-label="Scroll back to top">
-    <svg viewBox="0 0 40 40"
-         fill="currentColor"
-         xmlns="http://www.w3.org/2000/svg">
-        <circle cx="20" cy="20" r="19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-miterlimit="10"></circle>
-    </svg>
-    <i class="fa-solid fa-arrow-up"></i>
-</a>
 <script src="{% static 'assets/js/vendor.bundle.js' %}"></script>
 <script src="{% static 'assets/js/theme-switcher.js' %}"></script>
 <script src="{% static 'assets/js/main.min.js' %}"></script>

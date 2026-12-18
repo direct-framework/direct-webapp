@@ -41,10 +41,10 @@
     --#{$prefix}gray-900: #{$white};
 
     // Link color
-    --#{$prefix}link-color: var(--#{$prefix}primary);
-    --#{$prefix}link-hover-color: var(--#{$prefix}primary);
-    --#{$prefix}link-color-rgb: var(--#{$prefix}primary-rgb);
-    --#{$prefix}link-hover-color-rgb: var(--#{$prefix}primary-rgb);
+    --#{$prefix}link-color: #{$link-color-dark};
+    --#{$prefix}link-hover-color: #{$link-hover-color-dark};
+    --#{$prefix}link-color-rgb: #{to-rgb($link-color-dark)};
+    --#{$prefix}link-hover-color-rgb: #{to-rgb($link-hover-color-dark)};
 
     // Box shadow
     --#{$prefix}box-shadow: #{$box-shadow-dark};

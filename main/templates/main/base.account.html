@@ -17,12 +17,14 @@
                                 aria-label="Close"></button>
                         <div class="offcanvas-body">
                             <div class="pb-2 pb-lg-0 mb-4 mb-lg-5">
-                                <h3 class="h5 mb-1">{{ request.user.username }}</h3>
+                                <p class="h5 mb-1">{{ request.user.username }}</p>
                                 <p class="fs-sm text-body-secondary mb-0">{{ request.user.email }}</p>
                             </div>
                             {% with request.resolver_match.url_name as url_name %}
-                                <nav class="nav flex-column pb-2 pb-lg-4 mb-3">
-                                    <h4 class="fs-xs fw-medium text-body-secondary text-uppercase pb-1 mb-2">Account</h4>
+                                <nav class="nav flex-column pb-2 pb-lg-4 mb-3"
+                                     aria-labelledby="account-nav-label">
+                                    <p class="fs-xs fw-medium text-body-secondary text-uppercase pb-1 mb-2"
+                                       id="account-nav-label">Account</p>
                                     <a class="nav-link fw-semibold py-2 px-0 {% if url_name == 'account-overview' %}active{% endif %}"
                                        href="{% url 'account-overview' %}">
                                         <i class="fa-solid fa-user fa-fw opacity-60 me-2"></i>
@@ -46,8 +48,10 @@
                                         Change Password
                                     </a>
                                 </nav>
-                                <nav class="nav flex-column pb-2 pb-lg-4 mb-3">
-                                    <h4 class="fs-xs fw-medium text-body-secondary text-uppercase pb-1 mb-2">Dashboard</h4>
+                                <nav class="nav flex-column pb-2 pb-lg-4 mb-3"
+                                     aria-labelledby="dashboard-nav-label">
+                                    <p class="fs-xs fw-medium text-body-secondary text-uppercase pb-1 mb-2"
+                                       id="dashboard-nav-label">Dashboard</p>
                                     <a class="nav-link fw-semibold py-2 px-0 {% if url_name == 'self_assess' %}active{% endif %}"
                                        href="{% url 'self_assess' %}">
                                         <i class="fa-solid fa-chart-pie fa-fw opacity-60 me-2"></i>
@@ -60,7 +64,7 @@
                                     </a>
                                 </nav>
                             {% endwith %}
-                            <nav class="nav flex-column pb-2 pb-lg-4 mb-3">
+                            <div class="nav flex-column pb-2 pb-lg-4 mb-3">
                                 <form method="post" action="{% url 'logout' %}">
                                     {% csrf_token %}
                                     <button type="submit"
@@ -69,7 +73,7 @@
                                         Log out
                                     </button>
                                 </form>
-                            </nav>
+                            </div>
                         </div>
                     </div>
                 </div>

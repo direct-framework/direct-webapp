@@ -510,8 +510,8 @@ $nav-link-padding-y:                        .725rem !default;
 $nav-link-padding-x:                        1.75rem !default;
 $nav-link-font-weight:                      $font-weight-medium !default;
 $nav-link-color:                            var(--#{$prefix}gray-800) !default;
-$nav-link-hover-color:                      var(--#{$prefix}primary) !default;
-$nav-link-active-color:                     var(--#{$prefix}primary) !default;
+$nav-link-hover-color:                      var(--#{$prefix}link-color) !default;
+$nav-link-active-color:                     var(--#{$prefix}link-color) !default;
 $nav-link-disabled-color:                   var(--#{$prefix}gray-600) !default;
 $nav-link-transition:                       color .2s ease-in-out, background-color .2s ease-in-out, border-color .2s ease-in-out !default;
 
@@ -535,8 +535,8 @@ $nav-tabs-link-active-bg:                   transparent !default;
 $nav-pills-border-radius:                   $border-radius-pill !default;
 $nav-pills-link-font-weight:                $font-weight-semibold !default;
 $nav-pills-link-active-color:               $white !default;
-$nav-pills-link-active-bg:                  $nav-link-active-color !default;
-$nav-pills-link-active-border-color:        $nav-link-active-color !default;
+$nav-pills-link-active-bg:                  $primary !default;
+$nav-pills-link-active-border-color:        $primary !default;
 
 
 // Navbar
@@ -806,7 +806,7 @@ $list-group-item-color-scale:               40% !default;
 
 $list-group-hover-bg:                       transparent !default;
 $list-group-active-color:                   $white !default;
-$list-group-active-bg:                      $nav-link-active-color !default;
+$list-group-active-bg:                      $primary !default;
 $list-group-disabled-color:                 var(--#{$prefix}gray-600) !default;
 
 $list-group-action-color:                   $nav-link-color !default;
@@ -840,7 +840,7 @@ $breadcrumb-font-weight:                    $font-weight-medium !default;
 $breadcrumb-item-padding-x:                 .375rem !default;
 $breadcrumb-color:                          var(--#{$prefix}gray-600) !default;
 $breadcrumb-hover-color:                    var(--#{$prefix}gray-900) !default;
-$breadcrumb-active-color:                   var(--#{$prefix}primary) !default;
+$breadcrumb-active-color:                   var(--#{$prefix}link-color) !default;
 $breadcrumb-divider-color:                  var(--#{$prefix}gray-600) !default;
 $breadcrumb-divider-font-size:              1.2em !default;
 $breadcrumb-divider:                        url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M12.7,9.7c0.4-0.4,1.1-0.4,1.5,0l6.7,6.7c0.4,0.4,0.4,1.1,0,1.5l-6.7,6.7c-0.4,0.4-1.1,0.4-1.5,0s-0.4-1.1,0-1.5l6-6l-6-6C12.3,10.6,12.3,10.1,12.7,9.7L12.7,9.7z'/></svg>") !default;

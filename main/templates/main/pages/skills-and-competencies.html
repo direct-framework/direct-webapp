@@ -38,7 +38,8 @@
                                 data-bs-target="#sidebarAccount"
                                 aria-label="Close"></button>
                         <div class="offcanvas-body">
-                            <nav class="nav flex-column pb-2 pb-lg-4 mb-3">
+                            <nav class="nav flex-column pb-2 pb-lg-4 mb-3"
+                                 aria-label="Competency domains">
                                 {% for domain in domains %}
                                     <div class="mb-2">
                                         <a class="nav-link fw-semibold py-2 px-0"
@@ -48,14 +49,14 @@
                                         </a>
                                         {% with competencies=domain.competency_set.all %}
                                             {% if competencies %}
-                                                <nav class="nav flex-column ms-3">
+                                                <div class="nav flex-column ms-3">
                                                     {% for competency in competencies %}
                                                         <a class="nav-link py-1 px-0 small"
                                                            href="#competency-{{ competency.slug }}">
                                                             {{ competency.name }}
                                                         </a>
                                                     {% endfor %}
-                                                </nav>
+                                                </div>
                                             {% endif %}
                                         {% endwith %}
                                     </div>
