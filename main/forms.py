@@ -178,7 +178,6 @@ class SkillProfileForm(forms.Form):
 
             skill_organization[parent_name][skill.competency.name].append(skill)
 
-            # Create form field with just the skill name as label
             self.fields[field_name] = forms.ChoiceField(
                 choices=[("", "--- Select Level ---"), *skill_level_choices],
                 required=False,
@@ -230,11 +229,16 @@ class SkillProfileForm(forms.Form):
                     <tbody>
                 """
                 for skill in skills_list:
+                    field = f"form.skill_{skill.id}"
                     table_html += f"""
                         <tr class="skill-item">
-                            <td class="fw-semibold">{skill.name}</td>
+                            <td class="fw-semibold">
+                                <label for="{{{{ {field}.id_for_label }}}}">
+                                    {skill.name}
+                                </label>
+                            </td>
                             <td>{skill.description}</td>
-                            <td>{{{{ form.skill_{skill.id} }}}}</td>
+                            <td>{{{{ {field} }}}}</td>
                         </tr>
                     """
                 table_html += """

@@ -5,29 +5,27 @@ It includes options to open a shareable link, copy the link, and export the skil
 
 -->
 <div class="dropdown nav d-none d-sm-block order-lg-3 justify-content-end">
-    <li class="nav-item d-flex align-items-center justify-content-end">
-        <a class="nav-link dropdown-toggle justify-content-end"
-           href="#"
-           data-bs-toggle="dropdown"
-           data-bs-auto-close="outside"
-           aria-expanded="false">Share</a>
+    <div class="nav-item d-flex align-items-center justify-content-end">
+        <button type="button"
+                class="nav-link dropdown-toggle justify-content-end"
+                data-bs-toggle="dropdown"
+                data-bs-auto-close="outside"
+                aria-expanded="false">Share</button>
         <ul class="dropdown-menu">
             <li>
                 <a class="dropdown-item"
                    id="export-skill-profile-link"
                    href="#"
                    target="_blank"
-                   rel="noopener noreferrer">Open Link <i aria-label="Copy sharable link" class="fa-solid fa-link"></i></a>
+                   rel="noopener noreferrer">Open Link <i aria-hidden="true" class="fa-solid fa-link"></i></a>
             </li>
             <li>
                 <button type="button"
                         class="dropdown-item"
                         id="export-skill-profile-link-copy">
-                    Copy Link <i aria-label="Copy sharable link"
-                                 class="fa-solid fa-copy"></i>
+                    Copy Link <i aria-hidden="true" class="fa-solid fa-copy"></i>
                 </button>
             </li>
-            {% include "main/snippets/create_skill_profile_link.html" %}
             {% if allow_export %}
                 <li>
                     <a class="dropdown-item"
@@ -41,5 +39,6 @@ It includes options to open a shareable link, copy the link, and export the skil
                 </li>
             {% endif %}
         </ul>
-    </li>
+    </div>
+    {% include "main/snippets/create_skill_profile_link.html" %}
 </div>

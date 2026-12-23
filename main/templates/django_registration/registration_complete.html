@@ -4,14 +4,14 @@
 {% endblock title %}
 {% block content %}
     {% if user.is_authenticated %}
-        <h2>Success!</h2>
+        <h1 class="h2">Registration complete</h1>
         <p>Welcome {{ user }}! You have registered and are now logged in.</p>
         <p>
             <a class="btn btn-lg btn-primary"
                href="{% url 'index' %}">Start exploring</a>
         </p>
     {% else %}
-        <h2>Oops!</h2>
+        <h1 class="h2">Register your account</h1>
         <p>You are not currently logged in. Are you looking to register?</p>
         <a class="btn btn-lg btn-primary"
            href="{% url 'django_registration_register' %}">Register</a>

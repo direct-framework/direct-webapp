@@ -8,7 +8,7 @@
                     aria-label="Close"></button>
             <div class="offcanvas-body">
                 <div class="mb-3">
-                    <h3 class="h5 mb-1">{{ request.user.username }}</h3>
+                    <p class="h5 mb-1">{{ request.user.username }}</p>
                     <p class="fs-sm text-body-secondary mb-0">{{ request.user.email }}</p>
                 </div>
                 {% with request.resolver_match.url_name as url_name %}
