@@ -74,10 +74,7 @@ class TeamMembership(models.Model):
 
             # Ensure Teams have at least one manager
             if existing is not None and existing.manager and not self.manager:
-                other_managers = TeamMembership.objects.filter(
-                    team_id=existing.team_id, manager=True
-                ).exclude(pk=existing.pk)
-                if not other_managers.exists():
+                if existing.is_last_manager():
                     raise ValidationError("A team must retain at least one manager.")
             elif existing is None and not self.manager:
                 if not TeamMembership.objects.filter(
@@ -101,13 +98,18 @@ class TeamMembership(models.Model):
             current = (
                 TeamMembership.objects.select_for_update().filter(pk=self.pk).first()
             )
-            if current is not None and current.manager:
-                other_managers = TeamMembership.objects.filter(
-                    team_id=current.team_id, manager=True
-                ).exclude(pk=current.pk)
-                if not other_managers.exists():
-                    raise ValidationError("A team must retain at least one manager.")
+            if current is not None and current.is_last_manager():
+                raise ValidationError("A team must retain at least one manager.")
             return super().delete(using=using, keep_parents=keep_parents)
+
+    def is_last_manager(self) -> bool:
+        """Return whether this is a manager membership with no other managers."""
+        return (
+            self.manager
+            and not TeamMembership.objects.filter(team_id=self.team_id, manager=True)
+            .exclude(pk=self.pk)
+            .exists()
+        )
 
     def __str__(self) -> str:
         """Return the name of the model instance."""

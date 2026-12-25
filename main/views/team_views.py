@@ -21,6 +21,7 @@ from ..team_services import (
     aggregate_team_skill_profile,
     change_member_role,
     generate_invitation_token,
+    leave_team,
     resolve_invitation_token,
 )
 from .account_views import AuthenticatedHttpRequest, TermsAcceptedMixin
@@ -55,7 +56,7 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
     return_404 = True
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        """Add the team, its roster, manager actions and aggregate skill profile."""
+        """Add the team, its roster, member actions and aggregate skill profile."""
         context = super().get_context_data(**kwargs)
         memberships = list(self.object.members.select_related("user"))
         manager_ids = [
@@ -72,6 +73,9 @@ class TeamDetailView(TermsAcceptedMixin, PermissionRequiredMixin, DetailView[Tea
             can_manage_members=can_manage_members,
         )
         context["can_manage_members"] = can_manage_members
+        context["is_member"] = any(
+            membership.user_id == self.request.user.pk for membership in memberships
+        )
         aggregate = aggregate_team_skill_profile(team=self.object)
         context["has_aggregate"] = bool(aggregate)
         context["chart_data"] = dumps(
@@ -111,6 +115,52 @@ class TeamManagerRoleConfirmationView(
             manager=True,
         )
         return context
+
+
+class TeamLeaveView(TermsAcceptedMixin, TemplateView):
+    """Let a team member confirm that they want to leave a team."""
+
+    request: AuthenticatedHttpRequest
+    template_name = "main/team_leave_confirmation.html"
+
+    def _get_membership(self) -> TeamMembership:
+        """Return the signed-in user's membership, or 404 if they are not a member.
+
+        Superusers can view every team, but they can only leave a team they
+        belong to, so this checks membership rather than the view permission.
+        """
+        return get_object_or_404(
+            TeamMembership.objects.select_related("team"),
+            team__slug=self.kwargs["team_slug"],
+            user=self.request.user,
+        )
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """Add the team and whether the person is its only manager."""
+        context = super().get_context_data(**kwargs)
+        membership = self._get_membership()
+        context["team"] = membership.team
+        context["is_manager"] = membership.manager
+        context["is_last_manager"] = membership.is_last_manager()
+        return context
+
+    def post(self, request: AuthenticatedHttpRequest, team_slug: str) -> HttpResponse:
+        """End the membership and return the person to My Teams."""
+        team = self._get_membership().team
+        try:
+            leave_team(team=team, user=cast("UserType", request.user))
+        except (Team.DoesNotExist, TeamMembership.DoesNotExist) as exc:
+            # The team or membership was removed after the lookup above.
+            raise Http404 from exc
+        except ValidationError:
+            messages.error(
+                request,
+                "You are the only manager of this team. "
+                "Make another member a manager before you leave.",
+            )
+            return redirect("team-detail", slug=team.slug)
+        messages.success(request, f"You have left {team.name}.")
+        return redirect("my_teams")
 
 
 class TeamMemberRoleView(TermsAcceptedMixin, PermissionRequiredMixin, View):

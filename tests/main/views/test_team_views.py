@@ -6,7 +6,7 @@ from urllib import parse as parseUrl
 
 import pytest
 from django.urls import reverse
-from pytest_django.asserts import assertContains
+from pytest_django.asserts import assertContains, assertNotContains
 
 from main.models import SkillProfile, TeamMembership, User
 from main.team_services import create_team, generate_invitation_token
@@ -552,6 +552,167 @@ class TestTeamManagerRoleConfirmationView:
 
 
 @pytest.mark.django_db
+class TestTeamLeaveView(LoginRequiredMixin):
+    """Test how a member confirms that they want to leave a team."""
+
+    @pytest.fixture(autouse=True)
+    def create_team_for_view(self, user) -> None:
+        """Create a team managed by the default user."""
+        self.team = create_team(
+            user=user, name="Leaving team", description="Leave tests"
+        )
+
+    @pytest.fixture
+    def member(self, django_user_model) -> User:
+        """Add a regular member, who has accepted the terms, to the team."""
+        member = django_user_model.objects.create_user(
+            username="leaving-member", agreed_to_tos=True
+        )
+        TeamMembership.objects.create(user=member, team=self.team)
+        return member
+
+    def _get_url(self, **kwargs) -> str:
+        return reverse("team-leave", kwargs={"team_slug": self.team.slug})
+
+    def test_member_sees_what_leaving_changes(self, client, member) -> None:
+        """The page explains the consequences and offers confirm and cancel."""
+        client.force_login(member)
+
+        response = client.get(self._get_url())
+
+        assert response.status_code == HTTPStatus.OK
+        assertContains(response, "<h1>Leave Leaving team?</h1>", html=True)
+        assertContains(
+            response,
+            "Other team members will no longer be able to see your skill profile "
+            "through this team.",
+        )
+        assertContains(
+            response, "Your skill profile and assessments will not be deleted."
+        )
+        assertContains(response, f'action="{self._get_url()}"')
+        assertContains(response, 'name="csrfmiddlewaretoken"')
+        assertContains(
+            response,
+            f'href="{reverse("team-detail", kwargs={"slug": self.team.slug})}"',
+        )
+        assert TeamMembership.objects.filter(team=self.team, user=member).exists()
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    def test_non_members_are_not_found(
+        self, client, django_user_model, admin_user, method
+    ) -> None:
+        """Outsiders, including superusers, cannot leave a team they are not in."""
+        outsider = django_user_model.objects.create_user(
+            username="outsider", agreed_to_tos=True
+        )
+        unknown_url = reverse("team-leave", kwargs={"team_slug": "no-such-team"})
+
+        for person in (outsider, admin_user):
+            client.force_login(person)
+            response = getattr(client, method)(self._get_url())
+            assert response.status_code == HTTPStatus.NOT_FOUND
+            assert (
+                getattr(client, method)(unknown_url).status_code == HTTPStatus.NOT_FOUND
+            )
+
+    def test_member_leaves_and_returns_to_my_teams(self, client, member) -> None:
+        """After leaving, the team is gone from My Teams and its page is hidden."""
+        client.force_login(member)
+
+        response = client.post(self._get_url(), follow=True)
+
+        assert response.redirect_chain == [(reverse("my_teams"), HTTPStatus.FOUND)]
+        assertContains(response, "You have left Leaving team.")
+        assertContains(response, "alert-success")
+        assert list(response.context["memberships"]) == []
+        assert not TeamMembership.objects.filter(team=self.team, user=member).exists()
+        team_url = reverse("team-detail", kwargs={"slug": self.team.slug})
+        assert client.get(team_url).status_code == HTTPStatus.NOT_FOUND
+
+    def test_last_manager_is_told_how_to_hand_over_instead(self, client, user) -> None:
+        """The only manager cannot confirm, and sees what they can do instead."""
+        client.force_login(user)
+
+        response = client.get(self._get_url())
+
+        assert response.status_code == HTTPStatus.OK
+        assertContains(response, "You are the only manager of this team.")
+        assertContains(response, "Make another member a manager, then leave.")
+        assertContains(response, "invite someone first")
+        assertContains(
+            response,
+            "ask a site administrator to delete the team. "
+            "This removes the team for every member.",
+        )
+        assertNotContains(response, f'action="{self._get_url()}"')
+        assertContains(
+            response,
+            f'href="{reverse("team-detail", kwargs={"slug": self.team.slug})}"',
+        )
+
+    def test_manager_with_another_manager_is_warned_and_can_leave(
+        self, client, user, member
+    ) -> None:
+        """A manager is told their invitation links may stop working, then leaves."""
+        other = TeamMembership.objects.get(team=self.team, user=member)
+        other.manager = True
+        other.save()
+        client.force_login(user)
+
+        confirmation = client.get(self._get_url())
+        response = client.post(self._get_url())
+
+        assertContains(confirmation, "Invitation links you created may stop working.")
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("my_teams")
+        assert not TeamMembership.objects.filter(team=self.team, user=user).exists()
+
+    def test_regular_member_is_not_warned_about_invitation_links(
+        self, client, member
+    ) -> None:
+        """Only managers can create invitation links, so members see no warning."""
+        client.force_login(member)
+
+        response = client.get(self._get_url())
+
+        assertNotContains(response, "Invitation links you created")
+
+    def test_last_manager_submitting_is_sent_back_with_an_error(
+        self, client, user
+    ) -> None:
+        """The rule is checked again on submit, for example from a stale page."""
+        client.force_login(user)
+
+        response = client.post(self._get_url(), follow=True)
+
+        team_url = reverse("team-detail", kwargs={"slug": self.team.slug})
+        assert response.redirect_chain == [(team_url, HTTPStatus.FOUND)]
+        assertContains(
+            response,
+            "You are the only manager of this team. "
+            "Make another member a manager before you leave.",
+        )
+        assertContains(response, "alert-danger")
+        assert TeamMembership.objects.get(team=self.team, user=user).manager
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    def test_member_must_accept_terms_before_leaving(
+        self, client, member, method
+    ) -> None:
+        """Terms acceptance gates the page and the action."""
+        member.agreed_to_tos = False
+        member.save(update_fields=["agreed_to_tos"])
+        client.force_login(member)
+
+        response = getattr(client, method)(self._get_url())
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("terms_acceptance")
+        assert TeamMembership.objects.filter(team=self.team, user=member).exists()
+
+
+@pytest.mark.django_db
 class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
     """Test the team page shown to team members."""
 
@@ -643,6 +804,22 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
             "team-invitation-link", kwargs={"team_slug": self.team.slug}
         )
         assert member_soup.find(invite_link) is None
+
+    def test_members_see_a_leave_team_link_but_other_superusers_do_not(
+        self, client, members, admin_user, soup_factory
+    ) -> None:
+        """Every member can reach the leave page; superusers outside the team cannot."""
+        leave_link = tag_with_text_filter("a", "Leave team")
+        leave_url = reverse("team-leave", kwargs={"team_slug": self.team.slug})
+
+        client.force_login(members[0])
+        member_link = soup_factory().find(leave_link)
+        client.force_login(admin_user)
+        superuser_link = soup_factory().find(leave_link)
+
+        assert member_link is not None
+        assert member_link["href"] == leave_url
+        assert superuser_link is None
 
     def test_lists_team_members_with_their_role_by_name(
         self, django_user_model, soup_factory
