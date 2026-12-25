@@ -5,12 +5,14 @@ from types import SimpleNamespace
 import pytest
 from django.core import signing
 from django.core.exceptions import ValidationError
+from guardian.shortcuts import assign_perm
 
-from main.models import TeamMembership
+from main.models import Profile, SkillProfile, Team, TeamMembership
 from main.team_services import (
     accept_invitation,
     change_member_role,
     create_team,
+    delete_team,
     generate_invitation_token,
     leave_team,
     remove_member,
@@ -26,6 +28,67 @@ def test_create_team_makes_creator_first_manager(user) -> None:
     membership = TeamMembership.objects.get(user=user, team=team)
     assert membership.manager
     assert user.has_perm("main.manage_team_members", team)
+
+
+@pytest.mark.django_db
+def test_sole_manager_can_delete_the_whole_team(
+    user, django_user_model, skill, skill_levels
+) -> None:
+    """Deleting the team removes memberships but keeps personal assessments."""
+    member = django_user_model.objects.create_user(username="member")
+    team = create_team(user=user, name="Disbanding team", description="Deletion test")
+    TeamMembership.objects.create(user=member, team=team)
+    profile = member.profile
+    assessment = SkillProfile.objects.create(
+        profile=profile, skill=skill, skill_level=skill_levels[1]
+    )
+    team_id = team.pk
+
+    delete_team(team=team, actor=user)
+
+    assert not Team.objects.filter(pk=team_id).exists()
+    assert not TeamMembership.objects.filter(team_id=team_id).exists()
+    assert not user.has_perm("main.delete_team", team)
+    assert not member.has_perm("main.view_team", team)
+    assert Profile.objects.filter(pk=profile.pk).exists()
+    assert SkillProfile.objects.filter(pk=assessment.pk, profile=profile).exists()
+
+
+@pytest.mark.django_db
+def test_delete_team_requires_current_manager_membership(
+    user, django_user_model
+) -> None:
+    """The service rejects a former manager even if they still have permission."""
+    manager = django_user_model.objects.create_user(username="other-manager")
+    team = create_team(user=user, name="Disbanding team", description="Deletion test")
+    TeamMembership.objects.create(user=manager, team=team, manager=True)
+    change_member_role(team=team, actor=user, member=user, is_manager=False)
+    assign_perm("main.delete_team", user, team)
+
+    with pytest.raises(ValidationError, match="Only a team manager"):
+        delete_team(team=team, actor=user)
+
+    assert Team.objects.filter(pk=team.pk).exists()
+
+
+@pytest.mark.django_db
+def test_deleting_team_removes_group_permissions_only_for_that_team(
+    user, django_user_model
+) -> None:
+    """A deleted team's group permissions cannot carry over to another team."""
+    group_recipient = django_user_model.objects.create_user(username="group-recipient")
+    group = group_recipient.groups.create(name="Researchers")
+    team = create_team(user=user, name="Disbanding team", description="Deletion test")
+    other_team = create_team(user=user, name="Other team", description="Keep this team")
+    assign_perm("main.view_team", group, team)
+    assign_perm("main.view_team", group, other_team)
+    assert group_recipient.has_perm("main.view_team", team)
+
+    delete_team(team=team, actor=user)
+
+    assert not group_recipient.has_perm("main.view_team", team)
+    assert group_recipient.has_perm("main.view_team", other_team)
+    assert user.has_perm("main.delete_team", other_team)
 
 
 @pytest.mark.django_db
