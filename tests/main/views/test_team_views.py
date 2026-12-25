@@ -553,6 +553,172 @@ class TestTeamManagerRoleConfirmationView:
 
 
 @pytest.mark.django_db
+class TestTeamMemberRemovalView:
+    """Test manager confirmation and removal of team members."""
+
+    @pytest.fixture(autouse=True)
+    def create_team_and_member(self, user, django_user_model) -> None:
+        """Create a manager and a regular member of the same team."""
+        self.team = create_team(
+            user=user, name="Removal team", description="Removal tests"
+        )
+        self.member = django_user_model.objects.create_user(
+            username="removal-member", agreed_to_tos=True
+        )
+        self.membership = TeamMembership.objects.create(
+            user=self.member, team=self.team
+        )
+
+    def _get_url(self, membership: TeamMembership | None = None) -> str:
+        membership = membership or self.membership
+        return reverse(
+            "team-member-remove",
+            kwargs={"team_slug": self.team.slug, "membership_id": membership.pk},
+        )
+
+    @pytest.mark.parametrize("target_is_manager", [False, True])
+    def test_manager_sees_the_same_confirmation_for_any_member_role(
+        self, client, user, target_is_manager
+    ) -> None:
+        """The confirmation names the member without role-specific warnings."""
+        if target_is_manager:
+            self.membership.manager = True
+            self.membership.save()
+        client.force_login(user)
+
+        response = client.get(self._get_url())
+
+        assert response.status_code == HTTPStatus.OK
+        assertContains(
+            response,
+            "<h1>Remove removal-member from Removal team?</h1>",
+            html=True,
+        )
+        assertContains(
+            response,
+            "Other team members will no longer be able to see their skill profile "
+            "through this team.",
+        )
+        assertContains(
+            response, "Their skill profile and assessments will not be deleted."
+        )
+        assertContains(response, f'action="{self._get_url()}"')
+        assertContains(response, 'name="csrfmiddlewaretoken"')
+        assertContains(
+            response,
+            f'href="{reverse("team-detail", kwargs={"slug": self.team.slug})}"',
+        )
+        assert TeamMembership.objects.filter(pk=self.membership.pk).exists()
+
+    @pytest.mark.parametrize("target_is_manager", [False, True])
+    def test_manager_can_remove_a_member_and_their_access_ends(
+        self, client, user, target_is_manager
+    ) -> None:
+        """Confirming removal ends team access but keeps the personal profile."""
+        if target_is_manager:
+            self.membership.manager = True
+            self.membership.save()
+        client.force_login(user)
+
+        response = client.post(self._get_url(), follow=True)
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.redirect_chain == [
+            (
+                reverse("team-detail", kwargs={"slug": self.team.slug}),
+                HTTPStatus.FOUND,
+            )
+        ]
+        assertContains(response, "You removed removal-member from Removal team.")
+        assertContains(response, "alert-success")
+        assert not TeamMembership.objects.filter(pk=self.membership.pk).exists()
+        assert self.member.profile.pk is not None
+
+        client.force_login(self.member)
+        team_url = reverse("team-detail", kwargs={"slug": self.team.slug})
+        assert client.get(team_url).status_code == HTTPStatus.NOT_FOUND
+        my_teams_response = client.get(reverse("my_teams"))
+        assert my_teams_response.status_code == HTTPStatus.OK
+        assertNotContains(my_teams_response, self.team.name)
+
+    def test_last_manager_cannot_be_removed(self, client, user) -> None:
+        """The model keeps the last manager and the view shows its clear error."""
+        membership = TeamMembership.objects.get(team=self.team, user=user)
+        client.force_login(user)
+
+        response = client.post(self._get_url(membership), follow=True)
+
+        assert response.status_code == HTTPStatus.OK
+        membership.refresh_from_db()
+        assert membership.manager
+        assertContains(response, "A team must retain at least one manager.")
+        assertContains(response, "alert-danger")
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    @pytest.mark.parametrize(
+        "role",
+        ["member", "outsider", "superuser", "manager-without-permission"],
+    )
+    def test_only_a_team_manager_can_open_or_submit_removal(
+        self, client, user, django_user_model, admin_user, role, method
+    ) -> None:
+        """Both requests return 404 for people without team manager permission."""
+        if role == "member":
+            actor = self.member
+        elif role == "superuser":
+            actor = admin_user
+        elif role == "manager-without-permission":
+            actor = user
+            remove_perm("main.manage_team_members", actor, self.team)
+        else:
+            actor = django_user_model.objects.create_user(
+                username="removal-outsider", agreed_to_tos=True
+            )
+        client.force_login(actor)
+
+        response = getattr(client, method)(self._get_url())
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert TeamMembership.objects.filter(pk=self.membership.pk).exists()
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    def test_membership_from_another_team_is_not_found(
+        self, client, user, django_user_model, method
+    ) -> None:
+        """A team manager cannot use their team's URL for another team's member."""
+        other_manager = django_user_model.objects.create_user(
+            username="other-removal-manager", agreed_to_tos=True
+        )
+        other_team = create_team(
+            user=other_manager, name="Other removal team", description="Other team"
+        )
+        other_member = django_user_model.objects.create_user(
+            username="other-removal-member", agreed_to_tos=True
+        )
+        other_membership = TeamMembership.objects.create(
+            user=other_member, team=other_team
+        )
+        client.force_login(user)
+
+        response = getattr(client, method)(self._get_url(other_membership))
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert TeamMembership.objects.filter(pk=other_membership.pk).exists()
+
+    def test_removal_requires_accepted_terms(self, client, user) -> None:
+        """Terms acceptance is checked before a member can be removed."""
+        user.agreed_to_tos = False
+        user.save(update_fields=["agreed_to_tos"])
+        client.force_login(user)
+
+        response = client.post(self._get_url())
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("terms_acceptance")
+        assert TeamMembership.objects.filter(pk=self.membership.pk).exists()
+
+
+@pytest.mark.django_db
 class TestTeamLeaveView(LoginRequiredMixin):
     """Test how a member confirms that they want to leave a team."""
 
@@ -1043,6 +1209,47 @@ class TestTeamDetailView(LoginRequiredMixin, TemplateOkMixin, BS4Mixin):
             heading.get_text(strip=True) for heading in member_roster.select("thead th")
         ]
         assert member_headings == ["Name", "Role"]
+
+    def test_manager_can_remove_another_manager_but_not_themselves(
+        self, members, soup_factory
+    ) -> None:
+        """Managers see removal for other members, including managers."""
+        membership = TeamMembership.objects.get(team=self.team, user=members[0])
+        membership.manager = True
+        membership.save()
+        soup = soup_factory(authenticated=True)
+        roster = soup.find("table")
+        assert roster is not None
+        remove_link = tag_with_text_filter("a", "Remove from team")
+
+        self_row = next(
+            row
+            for row in roster.select("tbody tr")
+            if "test user" in row.get_text(" ", strip=True)
+        )
+        assert self_row.find(remove_link) is None
+
+        other_manager_row = next(
+            row
+            for row in roster.select("tbody tr")
+            if members[0].username in row.get_text(" ", strip=True)
+        )
+        link = other_manager_row.find(remove_link)
+        assert link is not None
+        assert link["href"] == reverse(
+            "team-member-remove",
+            kwargs={"team_slug": self.team.slug, "membership_id": membership.pk},
+        )
+
+    def test_superuser_outside_the_team_sees_no_member_removal_action(
+        self, client, admin_user, members, soup_factory
+    ) -> None:
+        """Seeing the team as a superuser does not make them a team manager."""
+        client.force_login(admin_user)
+
+        assert (
+            soup_factory().find(tag_with_text_filter("a", "Remove from team")) is None
+        )
 
     def test_only_manager_sees_disabled_role_removal_control(
         self, soup_factory
