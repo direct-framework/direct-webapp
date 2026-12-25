@@ -1,0 +1,28 @@
+{% if record.manager and record.user_id == membership_table.sole_manager_id %}
+    <button type="button" class="btn btn-outline-secondary btn-sm" disabled>
+        <span class="visually-hidden">{{ record.user.get_full_name|default:record.user.username }}:</span>
+        Remove manager role
+    </button>
+    <p class="form-text mb-0">
+        A team needs at least one manager. Make another member a manager first.
+    </p>
+{% elif record.manager and record.user_id == membership_table.current_user_id %}
+    <a class="btn btn-outline-danger btn-sm"
+       href="{% url 'team-manager-demotion-confirmation' team_slug=membership_table.team_slug %}">
+        <span class="visually-hidden">{{ record.user.get_full_name|default:record.user.username }}:</span>
+        Remove manager role
+    </a>
+{% else %}
+    <form method="post"
+          action="{% url 'team-member-role' team_slug=membership_table.team_slug membership_id=record.pk %}">
+        {% csrf_token %}
+        <input type="hidden"
+               name="manager"
+               value="{% if record.manager %}false{% else %}true{% endif %}">
+        <button type="submit"
+                class="btn {% if record.manager %}btn-outline-danger{% else %}btn-outline-primary{% endif %} btn-sm">
+            <span class="visually-hidden">{{ record.user.get_full_name|default:record.user.username }}:</span>
+            {% if record.manager %}Remove manager role{% else %}Make manager{% endif %}
+        </button>
+    </form>
+{% endif %}
